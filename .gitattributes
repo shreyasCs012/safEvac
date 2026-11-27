@@ -1,0 +1,11 @@
+# Normalize text files in Git while preserving native Windows working-tree lines.
+* text=auto
+
+# Research papers and office documents are binary assets, not text diffs.
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.tif binary
+*.tiff binary
+*.gif binary
+*.qgz binary
