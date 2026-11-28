@@ -1,0 +1,7 @@
+﻿split,horizon_h,target,reproduced_rows,reference_rows,reproduced_positive,reference_positive,reproduced_precision,reference_precision,reproduced_recall,reference_recall,reproduced_onsets_missed,reference_onsets_missed,counts_match
+test,24,target_above_warning_24h,15306,15306,1130,1130,0.889087656529517,0.889,0.879646017699115,0.88,136,136,True
+train,24,target_above_warning_24h,64768,64768,7436,7436,0.8751008335574079,0.875,0.8753362022592792,0.875,927,927,True
+validation,24,target_above_warning_24h,11549,11549,1287,1287,0.8733488733488733,0.873,0.8733488733488733,0.873,163,163,True
+test,48,target_above_warning_48h,15218,15218,1130,1130,0.8144796380090498,0.814,0.7964601769911505,0.796,230,230,True
+train,48,target_above_warning_48h,64407,64407,7418,7418,0.7863201831156591,0.786,0.7872741978970073,0.787,1578,1578,True
+validation,48,target_above_warning_48h,11498,11498,1287,1287,0.7762237762237763,0.776,0.7762237762237763,0.776,288,288,True

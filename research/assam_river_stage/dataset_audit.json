@@ -1,0 +1,557 @@
+{
+  "row_count": 91623,
+  "column_count": 18,
+  "columns": [
+    "date",
+    "stationCode",
+    "station",
+    "warning_level",
+    "danger_level",
+    "level_mean",
+    "level_max",
+    "level_max_lag1",
+    "level_max_lag2",
+    "level_max_lag3",
+    "level_max_lag7",
+    "rise_1d",
+    "margin_to_warning",
+    "target_above_warning_24h",
+    "target_above_danger_24h",
+    "target_above_warning_48h",
+    "target_above_danger_48h",
+    "split"
+  ],
+  "date_min": "2016-01-01",
+  "date_max": "2024-05-30",
+  "invalid_dates": 0,
+  "duplicate_rows": 0,
+  "duplicate_station_date_pairs": 0,
+  "station_count_codes": 33,
+  "station_count_names": 32,
+  "station_name_code_ambiguities": [
+    {
+      "station": "Matijuri",
+      "station_codes": [
+        "01-11-01-002",
+        "015-MBDGHY"
+      ]
+    }
+  ],
+  "station_code_name_ambiguities": [],
+  "station_gaps": {
+    "001-MBDGHY": {
+      "rows": 2747,
+      "first_date": "2016-04-25",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 211
+    },
+    "002-LBDJPG": {
+      "rows": 2926,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 147
+    },
+    "002-MBDGHY": {
+      "rows": 2698,
+      "first_date": "2016-04-25",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 260
+    },
+    "004-LBDJPG": {
+      "rows": 2875,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 198
+    },
+    "004-MBDGHY": {
+      "rows": 2820,
+      "first_date": "2016-04-25",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 138
+    },
+    "005-LBDJPG": {
+      "rows": 2898,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 175
+    },
+    "006-MBDGHY": {
+      "rows": 2822,
+      "first_date": "2016-04-23",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 138
+    },
+    "007-UBDDIB": {
+      "rows": 2939,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 134
+    },
+    "008-LBDJPG": {
+      "rows": 3016,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 57
+    },
+    "01-11-01-002": {
+      "rows": 2774,
+      "first_date": "2016-05-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 178
+    },
+    "01-11-01-006": {
+      "rows": 2647,
+      "first_date": "2016-05-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 305
+    },
+    "01-11-01-007": {
+      "rows": 2482,
+      "first_date": "2016-05-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 470
+    },
+    "010-MBDGHY": {
+      "rows": 2136,
+      "first_date": "2016-04-25",
+      "last_date": "2022-10-11",
+      "missing_calendar_days_between_observations": 225
+    },
+    "010-UBDDIB": {
+      "rows": 2986,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 87
+    },
+    "011-MBDGHY": {
+      "rows": 2117,
+      "first_date": "2016-04-25",
+      "last_date": "2022-10-11",
+      "missing_calendar_days_between_observations": 244
+    },
+    "011-UBDDIB": {
+      "rows": 2966,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 107
+    },
+    "012-ubddib": {
+      "rows": 2938,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 135
+    },
+    "013-UBDDIB": {
+      "rows": 2972,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 101
+    },
+    "014-UBDDIB": {
+      "rows": 2612,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 461
+    },
+    "015-MBDGHY": {
+      "rows": 2083,
+      "first_date": "2016-04-25",
+      "last_date": "2022-10-11",
+      "missing_calendar_days_between_observations": 278
+    },
+    "016-UBDDIB": {
+      "rows": 2685,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 388
+    },
+    "018-ubddib": {
+      "rows": 2931,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 142
+    },
+    "019-UBDDIB": {
+      "rows": 2940,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 133
+    },
+    "021-UBDDIB": {
+      "rows": 2942,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 131
+    },
+    "022-UBDDIB": {
+      "rows": 2934,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 139
+    },
+    "024-UBDDIB": {
+      "rows": 2866,
+      "first_date": "2016-04-18",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 99
+    },
+    "026-UBDDIB": {
+      "rows": 2946,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 127
+    },
+    "030-UBDDIB": {
+      "rows": 2888,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 185
+    },
+    "031-UBDDIB": {
+      "rows": 2855,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 218
+    },
+    "033-UBDDIB": {
+      "rows": 2936,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 137
+    },
+    "034-UBDDIB": {
+      "rows": 2934,
+      "first_date": "2016-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 139
+    },
+    "039LBDJPG": {
+      "rows": 2554,
+      "first_date": "2017-01-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 153
+    },
+    "36-UBDDIB": {
+      "rows": 2758,
+      "first_date": "2016-06-01",
+      "last_date": "2024-05-30",
+      "missing_calendar_days_between_observations": 163
+    }
+  },
+  "split_ranges": {
+    "test": {
+      "rows": 15306,
+      "start": "2023-01-01",
+      "end": "2024-05-30"
+    },
+    "train": {
+      "rows": 64768,
+      "start": "2016-01-01",
+      "end": "2021-12-29"
+    },
+    "validation": {
+      "rows": 11549,
+      "start": "2022-01-01",
+      "end": "2022-12-29"
+    }
+  },
+  "split_order_chronological": true,
+  "target_alignment": {
+    "target_above_warning_24h": {
+      "horizon_calendar_days": 1,
+      "definition_checked": "same station's level_max on date + 1 calendar day >= current row warning_level",
+      "target_nonmissing": 91623,
+      "target_missing": 0,
+      "target_positive_in_source": 9853,
+      "exact_day_matches": 91060,
+      "expected_positive_on_exact_day": 9832,
+      "mismatches": 0,
+      "missing_future_observation": 563,
+      "missing_future_with_source_label": 563,
+      "future_observation_in_different_split": 0,
+      "usable_exact_calendar_rows": 91060,
+      "status": "verified_on_observed_exact_calendar_days",
+      "elapsed_hour_alignment": "not_verified; source has date-level observations only",
+      "mismatch_examples": []
+    },
+    "target_above_danger_24h": {
+      "horizon_calendar_days": 1,
+      "definition_checked": "same station's level_max on date + 1 calendar day >= current row danger_level",
+      "target_nonmissing": 91623,
+      "target_missing": 0,
+      "target_positive_in_source": 2660,
+      "exact_day_matches": 91060,
+      "expected_positive_on_exact_day": 2653,
+      "mismatches": 0,
+      "missing_future_observation": 563,
+      "missing_future_with_source_label": 563,
+      "future_observation_in_different_split": 0,
+      "usable_exact_calendar_rows": 91060,
+      "status": "verified_on_observed_exact_calendar_days",
+      "elapsed_hour_alignment": "not_verified; source has date-level observations only",
+      "mismatch_examples": []
+    },
+    "target_above_warning_48h": {
+      "horizon_calendar_days": 2,
+      "definition_checked": "same station's level_max on date + 2 calendar day >= current row warning_level",
+      "target_nonmissing": 91123,
+      "target_missing": 500,
+      "target_positive_in_source": 9835,
+      "exact_day_matches": 90529,
+      "expected_positive_on_exact_day": 9817,
+      "mismatches": 0,
+      "missing_future_observation": 1094,
+      "missing_future_with_source_label": 594,
+      "future_observation_in_different_split": 0,
+      "usable_exact_calendar_rows": 90529,
+      "status": "verified_on_observed_exact_calendar_days",
+      "elapsed_hour_alignment": "not_verified; source has date-level observations only",
+      "mismatch_examples": []
+    },
+    "target_above_danger_48h": {
+      "horizon_calendar_days": 2,
+      "definition_checked": "same station's level_max on date + 2 calendar day >= current row danger_level",
+      "target_nonmissing": 91123,
+      "target_missing": 500,
+      "target_positive_in_source": 2656,
+      "exact_day_matches": 90529,
+      "expected_positive_on_exact_day": 2650,
+      "mismatches": 0,
+      "missing_future_observation": 1094,
+      "missing_future_with_source_label": 594,
+      "future_observation_in_different_split": 0,
+      "usable_exact_calendar_rows": 90529,
+      "status": "verified_on_observed_exact_calendar_days",
+      "elapsed_hour_alignment": "not_verified; source has date-level observations only",
+      "mismatch_examples": []
+    }
+  },
+  "numeric_summary": {
+    "danger_level": {
+      "valid_values": 91623,
+      "minimum": 16.85,
+      "maximum": 134.42,
+      "negative_values": 0
+    },
+    "level_max": {
+      "valid_values": 91623,
+      "minimum": 6.07,
+      "maximum": 143.03,
+      "negative_values": 0
+    },
+    "level_max_lag1": {
+      "valid_values": 91122,
+      "minimum": 6.07,
+      "maximum": 143.03,
+      "negative_values": 0
+    },
+    "level_max_lag2": {
+      "valid_values": 90900,
+      "minimum": 6.07,
+      "maximum": 143.03,
+      "negative_values": 0
+    },
+    "level_max_lag3": {
+      "valid_values": 90725,
+      "minimum": 6.07,
+      "maximum": 143.03,
+      "negative_values": 0
+    },
+    "level_max_lag7": {
+      "valid_values": 90186,
+      "minimum": 6.07,
+      "maximum": 143.03,
+      "negative_values": 0
+    },
+    "level_mean": {
+      "valid_values": 91623,
+      "minimum": 6.07,
+      "maximum": 136.40555555555554,
+      "negative_values": 0
+    },
+    "margin_to_warning": {
+      "valid_values": 91623,
+      "minimum": -13.619999999999997,
+      "maximum": 16.529999999999987,
+      "negative_values": 9759
+    },
+    "rise_1d": {
+      "valid_values": 91122,
+      "minimum": -12.969999999999999,
+      "maximum": 12.740000000000002,
+      "negative_values": 50246
+    },
+    "warning_level": {
+      "valid_values": 91623,
+      "minimum": 15.85,
+      "maximum": 133.42,
+      "negative_values": 0
+    }
+  },
+  "rows_level_max_below_level_mean": 0,
+  "rows_level_max_below_mean_within_numeric_tolerance": 1641,
+  "rows_danger_not_above_warning": 0,
+  "lag_alignment": {
+    "level_max_lag1": {
+      "compared_rows": 91060,
+      "matches": 91060,
+      "mismatches": 0
+    },
+    "level_max_lag2": {
+      "compared_rows": 90529,
+      "matches": 90529,
+      "mismatches": 0
+    },
+    "level_max_lag3": {
+      "compared_rows": 90319,
+      "matches": 90319,
+      "mismatches": 0
+    },
+    "level_max_lag7": {
+      "compared_rows": 89808,
+      "matches": 89808,
+      "mismatches": 0
+    }
+  },
+  "derived_feature_checks": {
+    "rise_1d_equals_level_max_minus_lag1": {
+      "compared_rows": 91122,
+      "matches": 91122,
+      "mismatches": 0
+    },
+    "margin_to_warning_equals_warning_minus_level_max": {
+      "compared_rows": 91623,
+      "matches": 91623,
+      "mismatches": 0
+    }
+  },
+  "future_named_columns": [],
+  "source_provenance": {
+    "archive_entry_sha256_available": true,
+    "original_provider_documented_for_station_day_csv": false,
+    "target_generation_script_supplied": false,
+    "river_level_units_verified": false,
+    "observation_publication_time_verified": false
+  },
+  "missingness": [
+    {
+      "column": "date",
+      "missing_rows": 0,
+      "missing_fraction": 0.0
+    },
+    {
+      "column": "stationCode",
+      "missing_rows": 0,
+      "missing_fraction": 0.0
+    },
+    {
+      "column": "station",
+      "missing_rows": 0,
+      "missing_fraction": 0.0
+    },
+    {
+      "column": "warning_level",
+      "missing_rows": 0,
+      "missing_fraction": 0.0
+    },
+    {
+      "column": "danger_level",
+      "missing_rows": 0,
+      "missing_fraction": 0.0
+    },
+    {
+      "column": "level_mean",
+      "missing_rows": 0,
+      "missing_fraction": 0.0
+    },
+    {
+      "column": "level_max",
+      "missing_rows": 0,
+      "missing_fraction": 0.0
+    },
+    {
+      "column": "level_max_lag1",
+      "missing_rows": 501,
+      "missing_fraction": 0.005468059330080875
+    },
+    {
+      "column": "level_max_lag2",
+      "missing_rows": 723,
+      "missing_fraction": 0.007891031727841263
+    },
+    {
+      "column": "level_max_lag3",
+      "missing_rows": 898,
+      "missing_fraction": 0.009801032491841569
+    },
+    {
+      "column": "level_max_lag7",
+      "missing_rows": 1437,
+      "missing_fraction": 0.01568383484496251
+    },
+    {
+      "column": "rise_1d",
+      "missing_rows": 501,
+      "missing_fraction": 0.005468059330080875
+    },
+    {
+      "column": "margin_to_warning",
+      "missing_rows": 0,
+      "missing_fraction": 0.0
+    },
+    {
+      "column": "target_above_warning_24h",
+      "missing_rows": 0,
+      "missing_fraction": 0.0
+    },
+    {
+      "column": "target_above_danger_24h",
+      "missing_rows": 0,
+      "missing_fraction": 0.0
+    },
+    {
+      "column": "target_above_warning_48h",
+      "missing_rows": 500,
+      "missing_fraction": 0.005457145040000873
+    },
+    {
+      "column": "target_above_danger_48h",
+      "missing_rows": 500,
+      "missing_fraction": 0.005457145040000873
+    },
+    {
+      "column": "split",
+      "missing_rows": 0,
+      "missing_fraction": 0.0
+    }
+  ],
+  "warnings": [
+    "Target columns align to exact future calendar-day observations where those observations exist; rows without exact future observations must be excluded, not treated as negative outcomes.",
+    "Daily date records do not establish exact 24/48 elapsed-hour horizons or observation publication time.",
+    "One station name maps to multiple station codes; codes are retained as distinct stations.",
+    "No level_max value is materially below level_mean at the 1e-8 source-value comparison tolerance; 1641 rows differ only within that tolerance and were not altered.",
+    "The station-day file has no provider/license metadata or target-generation script in the archive; level units and publication time are unverified."
+  ],
+  "source_file": "./data/historical/raw/New folder/assam_station_day_24h_48h (1).csv",
+  "source_sha256": "ab19c47c0dbbf0f0c6e4db859d540b368fd706ed50edcb60e022532d6dc36a4b",
+  "columns_and_types": {
+    "date": "date (YYYY-MM-DD)",
+    "stationCode": "string",
+    "station": "string",
+    "warning_level": "numeric",
+    "danger_level": "numeric",
+    "level_mean": "numeric",
+    "level_max": "numeric",
+    "level_max_lag1": "numeric",
+    "level_max_lag2": "numeric",
+    "level_max_lag3": "numeric",
+    "level_max_lag7": "numeric",
+    "rise_1d": "numeric",
+    "margin_to_warning": "numeric",
+    "target_above_warning_24h": "numeric",
+    "target_above_danger_24h": "numeric",
+    "target_above_warning_48h": "numeric",
+    "target_above_danger_48h": "numeric",
+    "split": "string"
+  }
+}

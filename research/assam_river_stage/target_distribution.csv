@@ -1,0 +1,17 @@
+﻿target,split,target_nonmissing,target_missing,target_positive_in_source,exact_day_matches,expected_positive_on_exact_day,mismatches,missing_future_observation,missing_future_with_source_label,future_observation_in_different_split,status
+target_above_warning_24h,all,91623,0,9853,91060,9832,0,563,563,0,verified_on_observed_exact_calendar_days
+target_above_warning_24h,test,15306,0,1130,15218,1118,0,88,88,0,verified_on_observed_exact_calendar_days
+target_above_warning_24h,train,64768,0,7436,64374,7427,0,394,394,0,verified_on_observed_exact_calendar_days
+target_above_warning_24h,validation,11549,0,1287,11468,1287,0,81,81,0,verified_on_observed_exact_calendar_days
+target_above_danger_24h,all,91623,0,2660,91060,2653,0,563,563,0,verified_on_observed_exact_calendar_days
+target_above_danger_24h,test,15306,0,287,15218,283,0,88,88,0,verified_on_observed_exact_calendar_days
+target_above_danger_24h,train,64768,0,1990,64374,1987,0,394,394,0,verified_on_observed_exact_calendar_days
+target_above_danger_24h,validation,11549,0,383,11468,383,0,81,81,0,verified_on_observed_exact_calendar_days
+target_above_warning_48h,all,91123,500,9835,90529,9817,0,1094,594,0,verified_on_observed_exact_calendar_days
+target_above_warning_48h,test,15218,88,1130,15131,1118,0,175,87,0,verified_on_observed_exact_calendar_days
+target_above_warning_48h,train,64407,361,7418,64010,7412,0,758,397,0,verified_on_observed_exact_calendar_days
+target_above_warning_48h,validation,11498,51,1287,11388,1287,0,161,110,0,verified_on_observed_exact_calendar_days
+target_above_danger_48h,all,91123,500,2656,90529,2650,0,1094,594,0,verified_on_observed_exact_calendar_days
+target_above_danger_48h,test,15218,88,287,15131,283,0,175,87,0,verified_on_observed_exact_calendar_days
+target_above_danger_48h,train,64407,361,1986,64010,1984,0,758,397,0,verified_on_observed_exact_calendar_days
+target_above_danger_48h,validation,11498,51,383,11388,383,0,161,110,0,verified_on_observed_exact_calendar_days

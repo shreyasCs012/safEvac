@@ -1,0 +1,117 @@
+{
+  "model_id": "assam-stage-logistic-target_above_warning_48h-v1",
+  "target": "target_above_warning_48h",
+  "target_definition": "same-station daily maximum at the exact next (D+1) or second (D+2) future calendar date reaches the current warning/danger level",
+  "horizon_calendar_days": 2,
+  "feature_columns": [
+    "warning_level",
+    "danger_level",
+    "level_mean",
+    "level_max",
+    "level_max_lag1",
+    "level_max_lag2",
+    "level_max_lag3",
+    "level_max_lag7",
+    "rise_1d",
+    "margin_to_warning"
+  ],
+  "imputer_medians": [
+    59.5,
+    60.5,
+    58.65,
+    58.71,
+    58.73,
+    58.76,
+    58.8,
+    58.86,
+    -0.009999999999999787,
+    2.1200000000000045
+  ],
+  "indicator_features": [
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "scaler_mean": [
+    66.69706327135204,
+    67.68508483048053,
+    63.889211611025054,
+    63.970162851117415,
+    63.977158164349596,
+    63.98533016872326,
+    63.99032095141348,
+    63.98365386814508,
+    -0.001522418372129335,
+    2.7269004202468445,
+    0.005327292610529605,
+    0.007889392282455866,
+    0.010342134041556006,
+    0.018231526324011874,
+    0.005327292610529605
+  ],
+  "scaler_scale": [
+    35.52720375089075,
+    35.53363490565974,
+    35.678305556646215,
+    35.669950957461005,
+    35.576933276672705,
+    35.52317272001579,
+    35.47419015812107,
+    35.30521910673392,
+    0.3987263714699087,
+    2.629280936422017,
+    0.07279362996836555,
+    0.08847118045931034,
+    0.10116903827264105,
+    0.13378765926618294,
+    0.07279362996836555
+  ],
+  "coefficients": [
+    0.8285478725778492,
+    0.7849151312634106,
+    -3.0528250041385685,
+    1.2839033252070702,
+    0.6792900479064369,
+    -0.815990860220469,
+    -0.40489258666460715,
+    0.6436463950594079,
+    0.24256402347838932,
+    -6.222530019955629,
+    0.021520531313742097,
+    -0.02089168701242919,
+    -0.031270888561386496,
+    0.05801199046293865,
+    0.021520531313742097
+  ],
+  "intercept": -4.936982374550702,
+  "decision_threshold": 0.8,
+  "validation_f1_at_threshold": 0.7859350850077279,
+  "training_period": {
+    "start": "2016-01-01",
+    "end": "2021-12-27"
+  },
+  "validation_period": {
+    "start": "2022-01-01",
+    "end": "2022-12-27"
+  },
+  "dataset_sha256": "ab19c47c0dbbf0f0c6e4db859d540b368fd706ed50edcb60e022532d6dc36a4b",
+  "created_at_utc": "2026-11-27T15:31:08.209740+00:00",
+  "data_alignment": {
+    "target": "target_above_warning_48h",
+    "horizon_calendar_days": 2,
+    "threshold_column": "warning_level",
+    "usable_rows": 90529,
+    "missing_future_observation": 1094,
+    "target_mismatches_excluded": 0,
+    "duplicate_station_dates_excluded": 0,
+    "future_observation_in_different_split_excluded": 0
+  },
+  "limitations": [
+    "Retrospective Assam-only classification; not an operational forecast.",
+    "Source publication time is unknown.",
+    "No transfer to Chalakudy.",
+    "Probabilities are not calibrated."
+  ]
+}

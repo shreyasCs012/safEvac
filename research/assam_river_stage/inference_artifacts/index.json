@@ -1,0 +1,47 @@
+{
+  "model_type": "median-imputed standardized balanced logistic regression",
+  "feature_columns": [
+    "warning_level",
+    "danger_level",
+    "level_mean",
+    "level_max",
+    "level_max_lag1",
+    "level_max_lag2",
+    "level_max_lag3",
+    "level_max_lag7",
+    "rise_1d",
+    "margin_to_warning"
+  ],
+  "dataset_sha256": "ab19c47c0dbbf0f0c6e4db859d540b368fd706ed50edcb60e022532d6dc36a4b",
+  "models": [
+    {
+      "target": "target_above_warning_24h",
+      "model_id": "assam-stage-logistic-target_above_warning_24h-v1",
+      "artifact": "target_above_warning_24h.json",
+      "decision_threshold": 0.81,
+      "validation_f1": 0.8831269349845202
+    },
+    {
+      "target": "target_above_danger_24h",
+      "model_id": "assam-stage-logistic-target_above_danger_24h-v1",
+      "artifact": "target_above_danger_24h.json",
+      "decision_threshold": 0.91,
+      "validation_f1": 0.8552097428958052
+    },
+    {
+      "target": "target_above_warning_48h",
+      "model_id": "assam-stage-logistic-target_above_warning_48h-v1",
+      "artifact": "target_above_warning_48h.json",
+      "decision_threshold": 0.8,
+      "validation_f1": 0.7859350850077279
+    },
+    {
+      "target": "target_above_danger_48h",
+      "model_id": "assam-stage-logistic-target_above_danger_48h-v1",
+      "artifact": "target_above_danger_48h.json",
+      "decision_threshold": 0.875,
+      "validation_f1": 0.7249357326478149
+    }
+  ],
+  "training_policy": "fit supplied chronological train partition only; select decision cutoff on validation; do not use test data for fitting or threshold selection"
+}
