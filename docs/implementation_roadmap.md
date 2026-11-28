@@ -54,6 +54,8 @@ Engineering effort follows the computational workflow: geospatial preparation, s
 
 ## Phase 4 — ML and relative safety assessment
 
+**Assam-only slice implemented:** reusable artifacts and retrospective station-level evaluation are separate from Chalakudy and do not change the safety-assessment gates below.
+
 - [ ] Implement a transparent scenario-relative screening baseline with explicit unknown/no-data classes.
 - [ ] Acquire suitable observed flood labels before training a supervised model.
 - [ ] Evaluate logistic regression/Random Forest against simple baselines using spatial/event holdouts.
@@ -64,6 +66,8 @@ Engineering effort follows the computational workflow: geospatial preparation, s
 
 ## Phase 5 — API and result management
 
+**Assam research API partially implemented:** station metadata/history, model information, retrospective backtesting, and local boundary-context endpoints are available. The flood scenario/run API and persistence roadmap remains open.
+
 - [ ] Add FastAPI over already-working computational modules.
 - [ ] Add asynchronous/background execution for measured long jobs.
 - [ ] Integrate MongoDB Atlas for scenarios, metadata, status, model versions, and result references.
@@ -72,6 +76,8 @@ Engineering effort follows the computational workflow: geospatial preparation, s
 **Exit condition:** API executes and tracks reproducible experiments while leaving the math in independent Python modules.
 
 ## Phase 6 — Minimal visualization
+
+**Assam research visualization implemented in source:** Cesium gauge context, station detail/history chart, and historical prediction/model performance views. Production build passes with the existing declared dependencies. Browser-based visual verification could not connect to the local Vite server in the verification environment; Chalakudy simulation layers remain separate and unimplemented in the UI.
 
 - [ ] Select area and configure a scenario.
 - [ ] Show progress and render actual terrain/feature/output layers.
@@ -84,11 +90,13 @@ Engineering effort follows the computational workflow: geospatial preparation, s
 
 Only after the initial flood and safety workflow works: improve hydrology/drainage representation, expand coverage, integrate more observations, benchmark performance, add routing, and consider other hazards.
 
+**Separate research milestone completed:** a local archive registry/quality pipeline and Assam daily station-stage classification experiment were implemented on 2026-11-27. This work does not satisfy the Chalakudy observed-data/calibration gate and is not integrated into the Chalakudy model or API. See [historical data integration](historical_data_integration.md).
+
 ## Current blockers and prerequisites
 
 - The Chalakudy model domain and outlet remain unaccepted. C1/C2/C3 are DEM-derived candidates only; local drainage, culverts, channel changes, and outlet connections are not verified.
 - The cached Copernicus GLO-30 DSM is about 30 m and includes buildings/vegetation; it cannot support street-scale drainage claims. No suitable local bare-earth DTM has been confirmed.
 - Event-level rainfall and independent flood extent/depth data for the intended Chalakudy sub-area have not been confirmed.
 - HEC-RAS and LISFLOOD-FP are not installed. The current NumPy solver is closed-boundary only and cannot run the proposed common open-outlet benchmark; no engine is selected. The 2026-11-27 preflight found HEC-RAS/LISFLOOD executables absent; LISFLOOD-FP 8.3's latest published package is not a documented native-Windows build, and WSL access could not be verified in the current shell.
-- The external package registry could not resolve `pypi.org` in an earlier environment check; API startup and frontend build remain unverified.
+- The local API started and its Assam routes were exercised over HTTP in this verification; the browser tool could not reach the local Vite server, so Cesium rendering/interaction still needs a visual check in a normal local browser. The external package registry could not resolve `pypi.org` in an earlier environment check.
 - Android auth/API and shared Atlas schema are uncoordinated. Do not create shared collections or freeze app-facing schemas before agreement.

@@ -98,3 +98,21 @@ Pop-Location
 ```
 
 PyQGIS was verified in the installed QGIS 4.2.3 runtime. The host could not resolve `pypi.org`, so no new package downloads were performed; NumPy and Pillow were already present in the local Python installation.
+
+## Historical dataset ingestion and separate Assam experiment
+
+The archive ingestion pipeline and audit outputs are documented in [historical data integration](docs/historical_data_integration.md). It inventories outer and nested ZIP entries, hashes content to detect duplicates, stages only approved data/document files, and preserves provenance. Raw data are local and Git-ignored. The pipeline does not execute scripts found in an archive.
+
+After reviewing a dry run, ingest an archive with:
+
+```powershell
+python backend/data_pipeline/ingest_archive.py `
+  --archive "C:\path\to\New folder.zip" `
+  --output data/historical/raw `
+  --manifest data/historical/manifests/ingestion_manifest.json
+```
+
+The Assam station-stage audit and optional logistic-regression experiment live under `backend/ml/experiments/assam_river_stage/`. They use chronological partitions and exact future calendar-day observations; missing future observations are excluded. This research experiment is separate from Chalakudy and does not run the flood solver or feed the API. It does not establish an exact elapsed-hour operational forecast.
+## Assam river-stage research application
+
+The project now includes a separate Assam station-stage research interface. It exposes historical gauge records, source-cross-checked station locations, reusable offline logistic-regression artifacts, frozen-test backtesting, and a Cesium context map. The map does not render a flood polygon, and current operational predictions remain unavailable without a live observation feed. Full scope, API routes, reproducibility steps, and coordinate/model limitations are in [docs/assam_river_stage_twin.md](docs/assam_river_stage_twin.md).

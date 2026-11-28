@@ -58,3 +58,18 @@ Before a pilot simulation is considered scientifically meaningful, acquire and i
 3. Open-Meteo current/forecast API, separated by temporal meaning and attribution.
 4. Optional NASA IMERG for regional/retrospective rainfall context.
 5. Optional Sentinel-1 flood observation for post-event comparison after product selection and processing access are established.
+
+## Historical archive inventory — 2026-11-27
+
+A user-supplied ZIP archive was inventoried locally. It contains a Chalakudy partial dataset and a separate Assam daily station-stage dataset, plus duplicate copies and nested regional ZIPs. See [historical data integration](historical_data_integration.md) for checksums, acquisition status, validation findings, and audit commands.
+
+The current Chalakudy historical files contain daily dam-site rainfall values but do not identify the rainfall unit, observation window, or publication time. These values are therefore not used as simulation forcing or linked quantitatively to flood events. The dam and reservoir daily series retain original values and explicit suspect flags; water-level datum and other measurement units need source confirmation. Poringalkuthu and Sholayar are labeled as Chalakudy-system dams in the supplied metadata. Idamalayar and Idukki are labeled Periyar-system dams and are not accepted as direct inputs.
+
+The national flood inventory includes district-level records but no populated coordinates in this extract. Ninety-one rows list Thrissur. Numeric dates with ambiguous day/month ordering remain unparsed; a district record is regional context, not a local flood-extent label. The archive contains only a gauge station list, not river-level or discharge time series, and no time-stamped local flood extent/depth observation.
+
+The Assam stage series is handled separately under `backend/ml/experiments/assam_river_stage/`. It is not a Chalakudy source and is not integrated into the flood system. The source target flags match D+1 and D+2 calendar-day daily maximum thresholds where the exact future observation exists; the observation publication time and exact elapsed-hour semantics remain unresolved.
+## Assam gauge geography
+
+The Assam dataset station codes were joined by exact code and name to the archive's `station_coordinates.csv` and `cwc_gauge_list_assam.csv`. The 33 resulting codes cross-match in both files and their points fall inside the supplied CRS84 Assam administrative revenue-circle polygons. The generated registry is `backend/ml/experiments/assam_river_stage/station_geography.csv`.
+
+The archive does not document the coordinate tables' datum/CRS or independent upstream authority, so the registry records `cross_checked_plausible` and explicitly retains this uncertainty. It does not report WGS84 as source metadata. River association is unavailable for these station rows; do not infer it from name, station-code prefix, or proximity to a river. The map geometry is administrative context only and is not a river network or flood extent.

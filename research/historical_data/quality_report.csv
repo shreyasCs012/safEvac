@@ -1,0 +1,19 @@
+﻿dataset_identifier,field,issue_type,affected_rows,example_original_values,severity,record_modified,recommended_action
+chalakudy_damsite_rainfall,rainfall_as_reported,unit_ambiguity,7868,[],high,False,"Obtain source metadata defining unit and aggregation/reporting window before any rainfall accumulation, model forcing, or event linkage."
+chalakudy_damsite_rainfall,date,observation_window_unverified,7868,[],high,False,Verify the timestamp/reporting window and publication time from the original provider before use as historical forecast input.
+chalakudy_damsite_rainfall,rainfall_as_reported,missing_values,491,"[""NA""]",medium,False,Preserve missing values; determine gaps from source rather than treating as zero.
+chalakudy_reservoir_observations,waterLevel/liveStorage/inflow/outflow,unit_metadata_missing,7464,[],high,False,"Obtain authoritative field units, vertical datum, and storage/discharge definitions; retain source values unchanged."
+chalakudy_dam_metadata,latitude/longitude,coordinates_unverified,4,[],medium,False,Verify each dam coordinate from an authoritative source before spatial linkage.
+chalakudy_reservoir_observations,waterLevel,source_suspect_flag,3,"[""Poringalkuthu 28.09.2020 424.0"", ""Poringalkuthu 30.09.2020 424.0"", ""Poringalkuthu 13.01.2022 41.9""]",high,False,Keep original values and flag; confirm units/transcription with the source before analysis.
+chalakudy_reservoir_observations,river_system,hydrological_relevance_filter,7464,"[""Poringalkuthu/Sholayar: Chalakudy system"", ""Idamalayar/Idukki: Periyar system""]",medium,False,Only use Poringalkuthu/Sholayar as candidate Chalakudy context. Do not use Periyar-system records as direct catchment inputs without verified connectivity.
+dam:Idamalayar,date_iso,temporal_gaps,101,[],medium,False,Keep gaps explicit; do not impute zero or interpolate without a declared method.
+dam:Idukki,date_iso,temporal_gaps,101,[],medium,False,Keep gaps explicit; do not impute zero or interpolate without a declared method.
+dam:Poringalkuthu,date_iso,temporal_gaps,101,[],medium,False,Keep gaps explicit; do not impute zero or interpolate without a declared method.
+dam:Sholayar,date_iso,temporal_gaps,101,[],medium,False,Keep gaps explicit; do not impute zero or interpolate without a declared method.
+dam_source_json:Poringalkuthu,date,malformed_source_date,3,"[""07-12-2025"", ""10.042024"", ""09.04.2.23""]",high,False,Preserve source entries; reconcile date with the publisher before producing any normalized record.
+dam_source_json:Sholayar,date,malformed_source_date,3,"[""07-12-2025"", ""10.042024"", ""09.04.2.23""]",high,False,Preserve source entries; reconcile date with the publisher before producing any normalized record.
+dam_source_json:Idamalayar,date,malformed_source_date,3,"[""07-12-2025"", ""10.042024"", ""09.04.2.23""]",high,False,Preserve source entries; reconcile date with the publisher before producing any normalized record.
+dam_source_json:Idukki,date,malformed_source_date,3,"[""07-12-2025"", ""10.042024"", ""09.04.2.23""]",high,False,Preserve source entries; reconcile date with the publisher before producing any normalized record.
+india_flood_inventory_national,Start Date,ambiguous_date_order,2930,"[""02-07-1967 00:00"", ""01-08-1967 00:00"", ""08-09-1967 00:00"", ""08-06-1968 00:00"", ""01-07-1968 00:00""]",high,False,Verify date order against source metadata; keep parsed date blank until unambiguous.
+india_flood_inventory_national,Districts/Location,geographic_precision_limit,6876,[],medium,False,Use district-level entries as regional context only; they do not establish inundation at a specific Chalakudy location.
+chalakudy_cwc_gauge_list,all,station_metadata_not_timeseries,5,[],high,False,Acquire historical gauge observations (level/discharge and timestamps) from CWC/India-WRIS; station metadata alone is not a time series.

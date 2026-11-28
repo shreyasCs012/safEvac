@@ -1,0 +1,196 @@
+{
+  "inventory_files": 377,
+  "duplicate_entries": 64,
+  "quality_findings": 18,
+  "rainfall": {
+    "present": true,
+    "rows": 7868,
+    "dams": [
+      "Idamalayar",
+      "Idukki",
+      "Poringalkuthu",
+      "Sholayar"
+    ],
+    "start": "2020-08-13",
+    "end": "2025-12-31",
+    "units": "unverified",
+    "reporting_window": "unverified",
+    "missing_value_rows": 491,
+    "duplicate_dam_date_rows": 0,
+    "invalid_dates_or_numbers": 0,
+    "negative_rows": 0,
+    "daily_records_by_dam": {
+      "Idamalayar": 1967,
+      "Idukki": 1967,
+      "Poringalkuthu": 1967,
+      "Sholayar": 1967
+    },
+    "per_dam_coverage": {
+      "Idamalayar": {
+        "start": "2020-08-13",
+        "end": "2025-12-31",
+        "date_count": 1967,
+        "calendar_days": 1967,
+        "missing_days": 0
+      },
+      "Idukki": {
+        "start": "2020-08-13",
+        "end": "2025-12-31",
+        "date_count": 1967,
+        "calendar_days": 1967,
+        "missing_days": 0
+      },
+      "Poringalkuthu": {
+        "start": "2020-08-13",
+        "end": "2025-12-31",
+        "date_count": 1967,
+        "calendar_days": 1967,
+        "missing_days": 0
+      },
+      "Sholayar": {
+        "start": "2020-08-13",
+        "end": "2025-12-31",
+        "date_count": 1967,
+        "calendar_days": 1967,
+        "missing_days": 0
+      }
+    }
+  },
+  "dam_rows": 7464,
+  "dam_source_json": {
+    "Poringalkuthu": {
+      "records": 2151,
+      "valid_dates": 2148,
+      "start": "2020-08-13",
+      "end": "2026-11-27",
+      "duplicate_dates": 0,
+      "malformed_dates": 3,
+      "examples": [
+        "07-12-2025",
+        "10.042024",
+        "09.04.2.23"
+      ]
+    },
+    "Sholayar": {
+      "records": 2151,
+      "valid_dates": 2148,
+      "start": "2020-08-13",
+      "end": "2026-11-27",
+      "duplicate_dates": 0,
+      "malformed_dates": 3,
+      "examples": [
+        "07-12-2025",
+        "10.042024",
+        "09.04.2.23"
+      ]
+    },
+    "Idamalayar": {
+      "records": 2151,
+      "valid_dates": 2148,
+      "start": "2020-08-13",
+      "end": "2026-11-27",
+      "duplicate_dates": 0,
+      "malformed_dates": 3,
+      "examples": [
+        "07-12-2025",
+        "10.042024",
+        "09.04.2.23"
+      ]
+    },
+    "Idukki": {
+      "records": 2151,
+      "valid_dates": 2148,
+      "start": "2020-08-13",
+      "end": "2026-11-27",
+      "duplicate_dates": 0,
+      "malformed_dates": 3,
+      "examples": [
+        "07-12-2025",
+        "10.042024",
+        "09.04.2.23"
+      ]
+    }
+  },
+  "events": {
+    "present": true,
+    "rows": 6876,
+    "thrissur_district_rows": 91,
+    "coordinate_rows": 0,
+    "date_parse_status_counts": {
+      "ambiguous_day_month_order": 2930,
+      "parsed_unambiguous_numeric_order": 3926,
+      "missing": 20
+    },
+    "parsed_events": 3926,
+    "xlsx_review": [
+      {
+        "sheet": "Read_me",
+        "rows_including_header": 9,
+        "first_row_values": [
+          "Note"
+        ]
+      },
+      {
+        "sheet": "Thrissur_records",
+        "rows_including_header": 27,
+        "first_row_values": [
+          "UEI",
+          "Start Date",
+          "End Date",
+          "Duration(Days)",
+          "Main Cause",
+          "Location",
+          "Districts",
+          "State",
+          "Latitude",
+          "Longitude",
+          "Severity",
+          "Area Affected",
+          "Human fatality",
+          "Human injured",
+          "Human Displaced",
+          "Animal Fatality",
+          "Description of Casualties/injured",
+          "Extent of damage ",
+          "Event Source",
+          "Event Souce ID",
+          "District_LGD_Codes",
+          "State_Codes",
+          "source_csv_line",
+          "date_check"
+        ]
+      },
+      {
+        "sheet": "Kerala_no_district",
+        "rows_including_header": 3,
+        "first_row_values": [
+          "UEI",
+          "Start Date",
+          "End Date",
+          "Duration(Days)",
+          "Main Cause",
+          "Location",
+          "Districts",
+          "State",
+          "Latitude",
+          "Longitude",
+          "Severity",
+          "Area Affected",
+          "Human fatality",
+          "Human injured",
+          "Human Displaced",
+          "Animal Fatality",
+          "Description of Casualties/injured",
+          "Extent of damage ",
+          "Event Source",
+          "Event Souce ID",
+          "District_LGD_Codes",
+          "State_Codes",
+          "source_csv_line",
+          "date_check"
+        ]
+      }
+    ]
+  },
+  "cwc_gauge_rows": 5
+}

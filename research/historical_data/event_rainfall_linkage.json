@@ -1,0 +1,22 @@
+{
+  "status": "withheld_unverified_inputs",
+  "calculation_performed": false,
+  "event_rows_available": 6876,
+  "rainfall_rows_available": 7868,
+  "missing_evidence": [
+    "verified rainfall unit",
+    "verified rainfall observation/reporting window",
+    "verified station/dam coordinates for proximity"
+  ],
+  "evidence": {
+    "rainfall_unit": "",
+    "reporting_window": "",
+    "station_coordinates": ""
+  },
+  "limits": [
+    "Dam-site rainfall is a point observation, not catchment-wide rainfall.",
+    "Flood inventory non-events are not inferred from absent records.",
+    "A Thrissur district event does not establish inundation at a Chalakudy site.",
+    "Any historical forecast feature must use only information available by its issue time."
+  ]
+}

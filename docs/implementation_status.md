@@ -2,7 +2,7 @@
 
 **Updated:** 2026-11-27 (Asia/Kolkata)
 
-This status was reconciled against the repository code, scripts, local artifacts and tests. The workspace has no Git commits; all checked-in-looking project files currently appear as untracked in Git. No source data or existing simulation outputs were replaced for this milestone.
+This status was reconciled against the repository code, scripts, local artifacts and tests. The project baseline is committed on `main`; this milestone adds tracked ingestion code, tests, manifests, and small research reports. Raw archive contents remain local and Git-ignored. No simulation outputs or source records were replaced.
 
 ## Feature matrix
 
@@ -14,11 +14,11 @@ This status was reconciled against the repository code, scripts, local artifacts
 | Chalakudy geography | Partially implemented; review products verified | Copernicus GLO-30 DSM, EPSG:32643 conditioning, provisional C1/C2/C3 and QGIS review project | No accepted catchment/outlet; independent drainage, suitable DTM and event inputs are missing. |
 | Hydraulic benchmark harness | Implemented and tested for limited manufactured checks | `backend/run_hydraulic_benchmarks.py`; JSON result at `outputs/hydraulic_benchmarks/benchmark_20261127T123734Z.json` | Published flood-wave and open-outlet cases unsupported; no HEC-RAS/LISFLOOD comparison yet. |
 | Hydraulic engine selection | Not complete; external software unavailable in this workspace | Existing evaluation and software preflight | External-engine acquisition/build, common cases, runtime/accuracy comparison and review. |
-| Historical data registry/ingestion | Not implemented | Candidate providers are described in `docs/data_sources.md` | Dataset inventory/schema, immutable raw registration, validation and event links. |
-| ML | Not implemented | Methodology and validation constraints documented | Independent labels, data splits, baselines, experiments and model registry. |
-| Backend APIs | Partially implemented | FastAPI `GET /api/health` and MongoDB connection/index shell | Versioned scenario/run/data APIs, jobs, authorization and spatial/result services. |
+| Historical data registry/ingestion | Implemented for the supplied archive; quality-reviewed | `backend/data_pipeline/ingest_archive.py`, manifests, and `research/historical_data/` | Acquire authoritative rainfall units/time convention, river-gauge observations, event extents, and local source metadata; event/rainfall linkage remains withheld. |
+| ML | Assam research inference artifacts and retrospective test backtest implemented; not part of Chalakudy | `backend/ml/experiments/assam_river_stage/inference.py`, `research/assam_river_stage/inference_artifacts/`; offline trainer and station-wise performance route | Operational prediction blocked by no current observation feed; publication-time evidence, event-held-out evaluation and calibration remain missing. |
+| Backend APIs | Assam research routes exercised locally | FastAPI health, station list/detail/history/prediction/model-info/backtest/station-performance/boundary routes; validation includes unknown station, empty observation day, invalid date filters, and unavailable artifacts/data | Scenario/run APIs, jobs, authorization, spatial/result services, production persistence. |
 | Database and spatial storage | Partially implemented | Optional Mongo connection; raster files remain local | No agreed shared Atlas contract, PostGIS or object/raster serving. |
-| Frontend | Foundation only | React/TypeScript/Cesium shell and health status integration | It loads no study layers and has no working scenario, map, prediction or impact workflow. |
+| Frontend | Assam research dashboard implemented; production build verified | Existing React/Cesium/Recharts stack; build passes after installing manifest dependencies and fixing the missing Recharts `Legend` import. | Browser-based visual verification could not connect to the local Vite server here; live feeds and the main flood workflow remain unavailable. |
 | Exposure/impact | Not implemented | Proposed in methodology/architecture documents | Verified infrastructure assets and validated geographic flood outputs. |
 | Safe-zone/evacuation | Not implemented | Safety constraints and proposed approach are documented | Verified shelters, capacities, road graph, bridge data, flood timing and uncertainty. |
 | Academic report | Not updated | Only `research/3d_twin_synopsis.docx` was found; it covers an unrelated indoor building-safety project | Locate the correct flood project report before editing a DOCX. |
@@ -61,6 +61,14 @@ backend/.venv-flood/Scripts/python.exe backend/run_hydraulic_benchmarks.py --gri
 The cached Copernicus GLO-30 product is a roughly 30 m DSM, not a local bare-earth urban DTM. C1, C2 and C3 remain DEM-derived candidates only. Their outlets and drainage connections have not been accepted or independently checked. No real Chalakudy hydraulic simulation or independent flood-event validation is complete.
 
 The current DEM simulation reader supports only its documented square-cell, single-band GeoTIFF path and rejects NoData/non-finite cells. It does not support masked boundaries or rotated raster grids.
+
+## Historical ingestion and independent Assam experiment — 2026-11-27
+
+The latest milestone added a hash-based, path-safe archive ingestion utility and generated the required inventory, duplicate, collection-status, provenance, data-dictionary, and quality outputs. The local raw archive payload is Git-ignored; its manifests and reports are tracked. Chalakudy source findings and unresolved inputs are documented in [historical data integration](historical_data_integration.md).
+
+The supplied Assam station-day data were audited and used for a separate offline logistic-regression classification experiment. The persistence baseline was recomputed, and all six reported split/horizon counts and missed-event totals matched the packaged baseline. Exact calendar D+1/D+2 labels match the source target fields where those future observations exist; rows without exact future observations were excluded. This does not verify exact elapsed-hour forecasts, source publication time, or Chalakudy performance. No model is connected to the flood solver or API.
+
+**Verification for this milestone:** 14 new ingestion, audit, parsing, and linkage tests were added; the complete backend result is updated in `docs/handoff.md`. The existing solver and synthetic outputs were not modified. No software was installed. The only repository DOCX remains unrelated to the flood project and was left unchanged.
 
 ## Next milestone
 

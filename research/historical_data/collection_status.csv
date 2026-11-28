@@ -1,0 +1,13 @@
+﻿data_category,status,evidence,limitation
+Rainfall observations,partially_available,"Daily dam-site dataset; 7868 rows, dates 2020-08-13–2025-12-31; units/reporting interval unresolved.",Point measurements at four dam sites; not catchment-wide rainfall.
+Archived weather forecasts,missing,No archived issue-time/valid-time forecast series identified.,Cannot reconstruct what forecast was available at historical decision time.
+River gauge observations,missing,CWC station list has 5 metadata rows; no gauge time-series values identified.,Dam reservoir level is not river gauge stage/discharge.
+Reservoir observations,partially_available,7464 daily derived dam records plus four original JSON source files; source includes suspect values/malformed dates; metadata units/datum unverified.,Idamalayar/Idukki are Periyar-system records and not direct Chalakudy inputs absent verified connectivity.
+Terrain,partially_available,"Project cache contains Copernicus GLO-30 DSM, ~30 m; existing project metadata documents EPSG:32643 processing.",DSM is not a bare-earth street-scale DTM; not supplied by the historical archive.
+Catchment boundaries,unverified,Project has provisional DEM-derived C1/C2/C3 review basins; none accepted.,No outlet accepted; derived basins are not authoritative catchments.
+Drainage network,missing,Archive provides an administrative boundary only; no authoritative connected drainage inventory identified.,"Urban drains, culverts, and modified channels are not captured."
+Flood extent observations,missing,No event-specific georeferenced inundation observations identified.,Cannot calibrate/validate spatial flood extent.
+Flood depth,missing,No measured or independently derived Chalakudy flood-depth surface identified.,No depth validation target.
+Flood event inventory,partially_available,"National inventory has 6876 rows, including 91 rows listing Thrissur; some dates have unresolved day/month order.",Does not prove inundation at a particular Chalakudy coordinate.
+Exposure,missing,No validated building/road/population inventory in the Chalakudy subset.,Impact totals cannot be supported.
+Safe locations,missing,No official shelter/site capacity and access data identified.,No safety certification or evacuation routing.

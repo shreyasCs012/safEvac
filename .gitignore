@@ -21,10 +21,12 @@ node_modules/
 dist/
 build/
 .vite/
+*.tsbuildinfo
 
 # Local datasets, generated outputs, and QGIS runtime state
 outputs/
 data/processed/
+data/historical/raw/
 backend/.qgis-temp/
 
 # IDE, OS, and local logs
