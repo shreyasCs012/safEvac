@@ -27,6 +27,7 @@ build/
 outputs/
 data/processed/
 data/historical/raw/
+data.zip
 backend/.qgis-temp/
 
 # IDE, OS, and local logs
