@@ -60,6 +60,29 @@ export type StationPerformance = {
   stations: Array<{ station_code: string; rows: number; precision: number; recall: number; f1: number; false_negatives: number }>;
 };
 
+export type AssamFeatureInventory = {
+  feature_order: string[];
+  features: Array<{ name: string; description: string; unit: string; availability: string; position: number }>;
+  model_preprocessing: string[];
+  split_policy: string;
+  source_semantics: string;
+  inference_from_uploaded_observations: string;
+  inference_unavailable_reason: string;
+  feature_importance: null;
+  feature_importance_note: string;
+};
+
+export type ScenarioRow = {
+  row_number: number; station_code: string; observed_at: string | null; water_level: number | null;
+  water_level_unit: string; source: string; quality_flag: string; status: string; reason: string;
+  errors: string[]; warnings: string[]; record_type: string; model_probability: number | null;
+};
+export type AssamScenario = {
+  scenario_only: boolean; rows: ScenarioRow[]; row_count: number; accepted_rows: number;
+  model_inference: string; model_inference_reason?: string; classification_note?: string;
+  label?: string; threshold_caveat?: string; threshold_reference_date?: string;
+};
+
 async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
@@ -70,6 +93,29 @@ export const getAssamStations = (signal?: AbortSignal) => getJson<{ stations: As
 export const getAssamStation = (code: string, signal?: AbortSignal) => getJson<{ station: AssamStation }>(`/api/assam/stations/${encodeURIComponent(code)}`, signal);
 export const getAssamHistory = (code: string, signal?: AbortSignal) => getJson<{ station: AssamStation; records: AssamObservation[]; count: number }>(`/api/assam/stations/${encodeURIComponent(code)}/history?limit=2000`, signal);
 export const getAssamModelInfo = (signal?: AbortSignal) => getJson<AssamModelInfo>("/api/assam/model-info", signal);
+export const getAssamFeatureInventory = (signal?: AbortSignal) => getJson<AssamFeatureInventory>("/api/assam/models/features", signal);
+export const getAssamScenarioExample = (name: "normal" | "emergency", signal?: AbortSignal) => getJson<AssamScenario>(`/api/assam/scenarios/examples/${name}`, signal);
+export async function validateAssamScenario(content: string): Promise<AssamScenario> {
+  const response = await fetch("/api/assam/scenarios/validate", { method: "POST", headers: { "Content-Type": "text/csv" }, body: content });
+  if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
+  return response.json() as Promise<AssamScenario>;
+}
+export async function downloadAssamScenarioTemplate() {
+  const response = await fetch("/api/assam/scenarios/template");
+  if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a"); anchor.href = url; anchor.download = "assam_scenario_template.csv"; anchor.click();
+  URL.revokeObjectURL(url);
+}
+export async function downloadAssamScenarioExample(name: "normal" | "emergency") {
+  const response = await fetch(`/api/assam/scenarios/examples/${name}.csv`);
+  if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a"); anchor.href = url; anchor.download = `assam_${name}_synthetic_demo.csv`; anchor.click();
+  URL.revokeObjectURL(url);
+}
 export const getAssamStationPerformance = (target: string, signal?: AbortSignal) => getJson<StationPerformance>(`/api/assam/model-performance?target=${encodeURIComponent(target)}`, signal);
 export const getAssamBacktest = (code: string, target: string, from?: string, to?: string, signal?: AbortSignal) => {
   const params = new URLSearchParams({ target });

@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import json
 import math
-from datetime import date
+from datetime import date, datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 REGISTRY_PATH = PROJECT_ROOT / "backend/ml/experiments/assam_river_stage/station_geography.csv"
@@ -175,6 +176,165 @@ class AssamRepository:
 
         return run_station_performance(self.dataset_path, self.model_artifact_dir, target)
 
+    def feature_inventory(self) -> dict[str, Any]:
+        from ml.experiments.assam_river_stage.assam_experiment import FEATURE_COLUMNS
+
+        descriptions = {
+            "warning_level": ("Warning threshold carried in the source daily row.", "unknown in source data", "source daily dataset"),
+            "danger_level": ("Danger threshold carried in the source daily row.", "unknown in source data", "source daily dataset"),
+            "level_mean": ("Mean stage for a source daily row.", "unknown in source data", "source daily dataset"),
+            "level_max": ("Maximum stage for a source daily row.", "unknown in source data", "source daily dataset"),
+            "level_max_lag1": ("Precomputed lagged daily maximum; exact construction is undocumented.", "unknown in source data", "precomputed source feature; availability needs a daily history"),
+            "level_max_lag2": ("Precomputed lagged daily maximum; exact construction is undocumented.", "unknown in source data", "precomputed source feature; availability needs a daily history"),
+            "level_max_lag3": ("Precomputed lagged daily maximum; exact construction is undocumented.", "unknown in source data", "precomputed source feature; availability needs a daily history"),
+            "level_max_lag7": ("Precomputed lagged daily maximum; exact construction is undocumented.", "unknown in source data", "precomputed source feature; availability needs a daily history"),
+            "rise_1d": ("Precomputed one-day rise; exact formula is undocumented.", "unknown in source data", "precomputed source feature; formula and daily history required"),
+            "margin_to_warning": ("Precomputed margin to warning threshold; exact formula is undocumented.", "unknown in source data", "precomputed source feature; formula and daily aggregation required"),
+        }
+        return {
+            "feature_order": list(FEATURE_COLUMNS),
+            "features": [
+                {"name": name, "description": descriptions[name][0], "unit": descriptions[name][1], "availability": descriptions[name][2], "position": index + 1}
+                for index, name in enumerate(FEATURE_COLUMNS)
+            ],
+            "model_preprocessing": ["Median imputation", "Missingness indicators for lag1/2/3/7 and rise_1d", "StandardScaler", "Balanced LogisticRegression"],
+            "split_policy": "chronological train fit; validation decision-threshold selection; frozen chronological test evaluation",
+            "source_semantics": "same-station daily maximum threshold exceedance on the next (D+1) or second future (D+2) calendar date",
+            "inference_from_uploaded_observations": "unavailable",
+            "inference_unavailable_reason": "The observation CSV contains timestamped point levels, while trained features require daily mean/max and undocumented lag, rise, and margin derivations. Threshold units are also undocumented.",
+            "feature_importance": None,
+            "feature_importance_note": "No validated feature-importance analysis is available; logistic coefficients are model parameters, not feature importance.",
+        }
+
+    def scenario_template(self) -> str:
+        return "station_code,observed_at,water_level,water_level_unit,source,quality_flag,rainfall,rainfall_unit,discharge,discharge_unit\n"
+
+    def validate_scenario_csv(self, content: str) -> dict[str, Any]:
+        required = ("station_code", "observed_at", "water_level", "water_level_unit", "source", "quality_flag")
+        optional_numeric_units = {"rainfall": "rainfall_unit", "discharge": "discharge_unit"}
+        try:
+            reader = csv.DictReader(io.StringIO(content))
+            headers = reader.fieldnames or []
+        except csv.Error as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid CSV: {exc}") from exc
+        normalized = [item.strip() for item in headers]
+        if len(set(normalized)) != len(normalized) or any(name not in normalized for name in required):
+            missing = [name for name in required if name not in normalized]
+            raise HTTPException(status_code=422, detail=f"CSV header must contain unique required columns; missing: {', '.join(missing) or 'duplicate column names'}")
+        station_codes = {item["station_code"] for item in self.stations()}
+        rows: list[dict[str, Any]] = []
+        accepted = 0
+        for row_number, raw in enumerate(reader, start=2):
+            row = {str(key).strip(): (value or "").strip() for key, value in raw.items() if key is not None}
+            errors: list[str] = []
+            warnings: list[str] = []
+            code = row.get("station_code", "")
+            if code not in station_codes:
+                errors.append(f"station_code is not present in the exact-code registry: {code or '(blank)'}")
+            try:
+                observed_at = datetime.fromisoformat(row.get("observed_at", "").replace("Z", "+00:00"))
+                if observed_at.tzinfo is None or observed_at.utcoffset() is None:
+                    raise ValueError("timezone offset is required")
+                normalized_time = observed_at.astimezone(timezone.utc).isoformat()
+            except (ValueError, OverflowError):
+                normalized_time = None
+                errors.append("observed_at must be an ISO-8601 datetime with an explicit timezone offset")
+            for column in ("water_level", *optional_numeric_units):
+                value = row.get(column, "")
+                if column == "water_level" or value:
+                    number = _number(value)
+                    if number is None:
+                        errors.append(f"{column} must be a finite numeric value")
+                if column in optional_numeric_units and value and not row.get(optional_numeric_units[column], ""):
+                    errors.append(f"{optional_numeric_units[column]} is required when {column} is supplied")
+            if not row.get("water_level_unit"):
+                errors.append("water_level_unit is required")
+            elif row["water_level_unit"].strip().lower() not in {"m", "meter", "meters", "metre", "metres", "cm", "mm", "ft", "foot", "feet"} and not (row["water_level_unit"].strip().lower() == "source_scale_unverified" and row.get("source", "").lower().startswith("synthetic demonstration")):
+                errors.append("water_level_unit must be m, cm, mm, or ft (aliases accepted); source_scale_unverified is reserved for labeled synthetic demo rows")
+            if not row.get("source"):
+                errors.append("source is required")
+            for unit_key, value_key, supported in (
+                ("rainfall_unit", "rainfall", {"mm", "cm", "m", "in", "inch", "inches"}),
+                ("discharge_unit", "discharge", {"m3/s", "m^3/s", "cms", "cfs", "ft3/s", "ft^3/s"}),
+            ):
+                if row.get(value_key) and row.get(unit_key, "").strip().lower() not in supported:
+                    errors.append(f"{unit_key} must use a supported explicit unit when {value_key} is supplied")
+            if row.get("quality_flag", "").lower() not in {"good", "suspect", "invalid", "unknown"}:
+                errors.append("quality_flag must be good, suspect, invalid, or unknown")
+            warnings.append("Threshold units are undocumented; uploaded water levels cannot be compared safely with archived thresholds.")
+            warnings.append("This timestamped observation does not supply the saved model's daily and lagged feature vector; model inference was not run.")
+            is_stale = bool(normalized_time and (datetime.now(timezone.utc) - observed_at.astimezone(timezone.utc)).total_seconds() > 24 * 3600)
+            if is_stale:
+                warnings.append("Observation is older than 24 hours relative to validation time; this scenario freshness rule is preliminary.")
+            if row.get("quality_flag", "").lower() in {"suspect", "invalid", "unknown"}:
+                warnings.append(f"quality_flag={row['quality_flag'].lower()} prevents an observed status assignment.")
+            if not errors:
+                accepted += 1
+            rows.append({
+                "row_number": row_number, "station_code": code, "observed_at": normalized_time,
+                "water_level": _number(row.get("water_level")), "water_level_unit": row.get("water_level_unit"),
+                "source": row.get("source"), "quality_flag": row.get("quality_flag", "").lower(),
+                "rainfall": _number(row.get("rainfall")) if row.get("rainfall") else None,
+                "rainfall_unit": row.get("rainfall_unit") or None,
+                "discharge": _number(row.get("discharge")) if row.get("discharge") else None,
+                "discharge_unit": row.get("discharge_unit") or None,
+                "status": "invalid" if errors else "unknown", "reason": "; ".join(errors) if errors else "Threshold unit and feature semantics are undocumented.",
+                "errors": errors, "warnings": warnings, "record_type": "uploaded observation; unverified source",
+                "model_probability": None,
+            })
+        return {
+            "scenario_only": True, "rows": rows, "row_count": len(rows), "accepted_rows": accepted,
+            "model_inference": "unavailable", "model_inference_reason": self.feature_inventory()["inference_unavailable_reason"],
+            "classification_note": "Uploaded rows remain unknown unless structurally invalid; no unit conversion or threshold comparison is performed.",
+        }
+
+    def synthetic_scenario(self, example_name: str) -> dict[str, Any]:
+        if example_name not in {"normal", "emergency"}:
+            raise HTTPException(status_code=404, detail="Available synthetic scenarios are normal and emergency.")
+        code = self.stations()[0]["station_code"] if self.stations() else None
+        if code is None:
+            raise HTTPException(status_code=503, detail="Station registry is unavailable.")
+        if not self.dataset_path.is_file():
+            raise HTTPException(status_code=503, detail="Archived threshold context is unavailable.")
+        threshold_rows = [r for r in self._read(self.dataset_path) if r.get("stationCode", "").strip() == code]
+        threshold_row = max(threshold_rows, key=lambda item: item.get("date", ""), default=None)
+        warning = _number(threshold_row.get("warning_level")) if threshold_row else None
+        danger = _number(threshold_row.get("danger_level")) if threshold_row else None
+        if warning is None or danger is None:
+            raise HTTPException(status_code=503, detail="Archived warning/danger thresholds are unavailable.")
+        level = warning * 0.5 if example_name == "normal" else danger + max(abs(danger - warning), 1.0)
+        status = "danger" if level >= danger else "warning" if level >= warning else "normal"
+        now = datetime.now(timezone.utc).isoformat()
+        return {
+            "scenario_only": True,
+            "label": f"Synthetic {example_name} demonstration; not an observation",
+            "threshold_reference_date": threshold_row.get("date"),
+            "threshold_caveat": "Archived thresholds are used as numeric same-scale examples only; physical units, datum, provenance, and current validity are undocumented.",
+            "rows": [{
+                "row_number": 1, "station_code": code, "observed_at": now, "water_level": level,
+                "water_level_unit": "source_scale_unverified", "source": "synthetic demonstration",
+                "quality_flag": "good", "status": status,
+                "reason": "Synthetic same-scale comparison against archived threshold values for UI demonstration only.",
+                "errors": [], "warnings": ["Not an observation, alert, operational assessment, or ML inference."],
+                "record_type": "synthetic scenario", "model_probability": None,
+            }],
+            "accepted_rows": 1, "row_count": 1, "model_inference": "not_run",
+        }
+
+    def synthetic_scenario_csv(self, example_name: str) -> str:
+        result = self.synthetic_scenario(example_name)
+        row = result["rows"][0]
+        output = io.StringIO(newline="")
+        fields = ["station_code", "observed_at", "water_level", "water_level_unit", "source", "quality_flag", "rainfall", "rainfall_unit", "discharge", "discharge_unit"]
+        writer = csv.DictWriter(output, fieldnames=fields, lineterminator="\n")
+        writer.writeheader()
+        writer.writerow({
+            "station_code": row["station_code"], "observed_at": row["observed_at"],
+            "water_level": row["water_level"], "water_level_unit": "source_scale_unverified",
+            "source": f"synthetic demonstration - {example_name}; not an observation", "quality_flag": "good",
+        })
+        return output.getvalue()
+
 
 def create_assam_router(repository: AssamRepository) -> APIRouter:
     router = APIRouter(prefix="/api/assam", tags=["assam"])
@@ -236,6 +396,30 @@ def create_assam_router(repository: AssamRepository) -> APIRouter:
     @router.get("/model-info")
     def get_model_info() -> dict[str, Any]:
         return repository.model_info()
+
+    @router.get("/models/features")
+    def get_model_features() -> dict[str, Any]:
+        return repository.feature_inventory()
+
+    @router.get("/scenarios/template")
+    def get_scenario_template() -> Any:
+        from fastapi.responses import PlainTextResponse
+        return PlainTextResponse(repository.scenario_template(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=assam_scenario_template.csv"})
+
+    @router.get("/scenarios/examples/{example_name}.csv")
+    def download_synthetic_scenario(example_name: str) -> Any:
+        from fastapi.responses import PlainTextResponse
+        if example_name not in {"normal", "emergency"}:
+            raise HTTPException(status_code=404, detail="Available synthetic scenarios are normal and emergency.")
+        return PlainTextResponse(repository.synthetic_scenario_csv(example_name), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename=assam_{example_name}_synthetic_demo.csv"})
+
+    @router.get("/scenarios/examples/{example_name}")
+    def get_synthetic_scenario(example_name: str) -> dict[str, Any]:
+        return repository.synthetic_scenario(example_name)
+
+    @router.post("/scenarios/validate")
+    def validate_scenario(content: str = Body(..., media_type="text/csv")) -> dict[str, Any]:
+        return repository.validate_scenario_csv(content)
 
     @router.get("/model-performance")
     def get_station_performance(target: str = Query(...)) -> dict[str, Any]:
