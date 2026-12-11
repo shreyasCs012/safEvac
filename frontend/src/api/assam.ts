@@ -9,6 +9,7 @@ export type AssamStation = {
   coordinate_precision: string | null;
   notes: string;
   mappable: boolean;
+  latest_status?: "normal" | "warning" | "danger" | "unknown";
 };
 
 export type AssamObservation = {
@@ -89,7 +90,51 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+export type FloodHazardInfo = {
+  available: boolean;
+  source?: string;
+  license?: string;
+  citation?: string;
+  bounds?: [number, number, number, number];
+  tile_url?: string;
+  message?: string;
+  classes?: Array<{ color: string; codes: number[]; label: string }>;
+};
+
+export type EvacuationShelter = {
+  name: string;
+  category: string;
+  lat: number;
+  lon: number;
+  hazard_level: number | null;
+};
+
+export type EvacuationRouteResult = {
+  available: boolean;
+  label: string;
+  reason?: string;
+  message?: string;
+  origin?: {
+    lat: number;
+    lon: number;
+    snapped_lat: number;
+    snapped_lon: number;
+    snap_distance_m: number;
+    hazard_level: number | null;
+  };
+  shelter?: EvacuationShelter;
+  distance_m?: number;
+  avoids_all_mapped_hazard?: boolean;
+  hazard_edges_crossed?: number;
+  max_hazard_level_crossed?: number;
+  geojson?: GeoJSON.Feature<GeoJSON.LineString>;
+  attribution?: string;
+};
+
 export const getAssamStations = (signal?: AbortSignal) => getJson<{ stations: AssamStation[]; count: number; coordinate_reference: string }>("/api/assam/stations", signal);
+export const getAssamFloodHazard = (signal?: AbortSignal) => getJson<FloodHazardInfo>("/api/assam/flood-hazard", signal);
+export const getAssamEvacShelters = (lat: number, lon: number, signal?: AbortSignal) => getJson<{ shelters: EvacuationShelter[]; count: number; label: string; attribution: string }>(`/api/assam/evacuation/shelters?lat=${lat}&lon=${lon}&limit=80`, signal);
+export const getAssamEvacRoute = (lat: number, lon: number, signal?: AbortSignal) => getJson<EvacuationRouteResult>(`/api/assam/evacuation/route?lat=${lat}&lon=${lon}`, signal);
 export const getAssamStation = (code: string, signal?: AbortSignal) => getJson<{ station: AssamStation }>(`/api/assam/stations/${encodeURIComponent(code)}`, signal);
 export const getAssamHistory = (code: string, signal?: AbortSignal) => getJson<{ station: AssamStation; records: AssamObservation[]; count: number }>(`/api/assam/stations/${encodeURIComponent(code)}/history?limit=2000`, signal);
 export const getAssamModelInfo = (signal?: AbortSignal) => getJson<AssamModelInfo>("/api/assam/model-info", signal);

@@ -115,4 +115,16 @@ python backend/data_pipeline/ingest_archive.py `
 The Assam station-stage audit and optional logistic-regression experiment live under `backend/ml/experiments/assam_river_stage/`. They use chronological partitions and exact future calendar-day observations; missing future observations are excluded. This research experiment is separate from Chalakudy and does not run the flood solver or feed the API. It does not establish an exact elapsed-hour operational forecast.
 ## Assam river-stage research application
 
-The project now includes a separate Assam station-stage research interface. It exposes historical gauge records, source-cross-checked station locations, reusable offline logistic-regression artifacts, frozen-test backtesting, and a Cesium context map. The map does not render a flood polygon, and current operational predictions remain unavailable without a live observation feed. Full scope, API routes, reproducibility steps, and coordinate/model limitations are in [docs/assam_river_stage_twin.md](docs/assam_river_stage_twin.md).
+The project now includes the `safEvac` Assam flood research interface. It exposes historical gauge records, source-cross-checked station locations, four reusable offline logistic-regression artifacts, frozen-test backtesting, Scenario Lab CSV validation, and a framed MapLibre GL JS map with:
+
+- Dual viewpoints: Top view (Esri World Imagery + OpenFreeMap road lines and labels) and tilted 3D view (same area with extruded OpenStreetMap buildings), plus Assam corridor and World views.
+- JRC CEMS-GloFAS 100-year return period (`RP100`) georeferenced flood hazard layer (`backend/data_pipeline/prepare_glofas_assam.py`; Red = high depth >= 3 m, Amber = lower depth < 3 m, Green = no flooding mapped in this scenario).
+- OpenStreetMap road and shelter (hospitals, clinics, schools, community centres) evacuation routing demo avoiding mapped hazard cells (labeled `demo, not official evacuation guidance`).
+
+Current operational gauge feeds and live forecasts remain unavailable. Full scope, API routes, reproducibility steps, and limitations are in [docs/assam_river_stage_twin.md](docs/assam_river_stage_twin.md) and [docs/android_app.md](docs/android_app.md).
+
+Run the full backend pytest suite from `backend/`:
+
+```powershell
+python -m pytest -q
+```
