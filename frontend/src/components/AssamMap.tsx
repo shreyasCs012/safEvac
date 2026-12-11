@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Cartesian2, Cartesian3, Color, GeoJsonDataSource, ScreenSpaceEventHandler, ScreenSpaceEventType, Viewer } from "cesium";
+import { Cartesian2, Cartesian3, Color, GeoJsonDataSource, OpenStreetMapImageryProvider, ScreenSpaceEventHandler, ScreenSpaceEventType, Viewer } from "cesium";
 import "cesium/Build/Cesium/Widgets/widgets.css";
 import type { AssamStation } from "../api/assam";
 
@@ -13,7 +13,9 @@ type Props = {
 export function AssamMap({ stations, selectedCode, observedState, onSelect }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer | null>(null);
-  const boundarySource = useRef<GeoJsonDataSource | null>(null);
+  const roadsLayer = useRef<ReturnType<Viewer["imageryLayers"]["addImageryProvider"]> | null>(null);
+  const [roadsVisible, setRoadsVisible] = useState(true);
+  const [view, setView] = useState<"world" | "corridor">("world");
   const [boundaryMessage, setBoundaryMessage] = useState("Loading supplied Assam administrative context…");
 
   useEffect(() => {
@@ -28,6 +30,14 @@ export function AssamMap({ stations, selectedCode, observedState, onSelect }: Pr
     map.scene.backgroundColor = Color.fromCssColorString("#091117");
     map.scene.globe.showGroundAtmosphere = false;
     map.scene.globe.enableLighting = false;
+    roadsLayer.current = map.imageryLayers.addImageryProvider(new OpenStreetMapImageryProvider({
+      url: "https://tile.openstreetmap.org/",
+      credit: "© OpenStreetMap contributors",
+    }));
+    map.camera.setView({
+      destination: Cartesian3.fromDegrees(20, 18, 16_000_000),
+      orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+    });
     const click = new ScreenSpaceEventHandler(map.scene.canvas);
     click.setInputAction((event: { position: unknown }) => {
       const picked = map.scene.pick(event.position as never);
@@ -41,10 +51,8 @@ export function AssamMap({ stations, selectedCode, observedState, onSelect }: Pr
       strokeWidth: 1.35,
     }).then((source) => {
       if (!active || map.isDestroyed()) return;
-      boundarySource.current = source;
       map.dataSources.add(source);
-      map.flyTo(source, { duration: 1.1 });
-      setBoundaryMessage("Administrative context boundary · supplied archive");
+      setBoundaryMessage("Assam administrative boundary · context only");
     }).catch(() => setBoundaryMessage("Local administrative boundary unavailable; station coordinates remain listed."));
     return () => {
       active = false;
@@ -80,23 +88,47 @@ export function AssamMap({ stations, selectedCode, observedState, onSelect }: Pr
     return () => handler();
   }, [stations, selectedCode, observedState, onSelect]);
 
-  const resetView = () => {
-    if (viewer.current && boundarySource.current) void viewer.current.flyTo(boundarySource.current, { duration: 0.8 });
+  const showWorld = () => {
+    setView("world");
+    viewer.current?.camera.flyTo({
+      destination: Cartesian3.fromDegrees(20, 18, 16_000_000),
+      orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+      duration: 1.1,
+    });
+  };
+  const showCorridor = () => {
+    setView("corridor");
+    viewer.current?.camera.flyTo({
+      destination: Cartesian3.fromDegrees(92.5, 26.2, 320_000),
+      orientation: { heading: 0, pitch: -1.16, roll: 0 },
+      duration: 1.1,
+    });
+  };
+  const toggleRoads = () => {
+    setRoadsVisible((visible) => {
+      if (roadsLayer.current) roadsLayer.current.show = !visible;
+      return !visible;
+    });
   };
 
   return (
-    <section className="assam-map" aria-label="Three-dimensional Assam gauge station map">
+    <section className="assam-map" aria-label="Interactive global and Assam map">
       <div className="cesium-map" ref={container} />
-      <button className="map-reset" onClick={resetView}>Reset Assam view</button>
-      <div className="map-mapkey">
-        <strong>Station status</strong>
-        <span><i className="key-dot key-green" />Observed below warning</span>
-        <span><i className="key-dot key-amber" />Observed at warning</span>
-        <span><i className="key-dot key-red" />Observed at danger</span>
-        <span><i className="key-dot key-gray" />Unknown / not selected</span>
-        <small>Only selected station reflects its latest archived observation. No live forecast is shown.</small>
+      <div className="map-view-controls" aria-label="Map viewpoints">
+        <button className={view === "world" ? "active" : ""} onClick={showWorld}>◉ World</button>
+        <button className={view === "corridor" ? "active" : ""} onClick={showCorridor}>⌖ Assam corridor</button>
+        <button className={roadsVisible ? "active roads-toggle" : "roads-toggle"} onClick={toggleRoads}>{roadsVisible ? "Road map on" : "Road map off"}</button>
       </div>
-      <span className="map-context-note">{boundaryMessage} · no verified river lines or flood polygons</span>
+      <div className="map-mapkey">
+        <strong>MAP LAYERS</strong>
+        <span><i className="key-dot key-road" />OpenStreetMap roads & places</span>
+        <span><i className="key-dot key-green" />Gauge below warning</span>
+        <span><i className="key-dot key-amber" />Gauge at warning</span>
+        <span><i className="key-dot key-red" />Gauge at danger</span>
+        <small>Gauge dots describe archived station readings only. No verified flood polygons or evacuation routes are available in this checkout.</small>
+      </div>
+      <span className="map-context-note">{boundaryMessage} · terrain and flood-risk overlays not loaded</span>
+      <a className="map-attribution-link" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
     </section>
   );
 }
