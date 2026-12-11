@@ -437,7 +437,7 @@ export function AssamMap({
           type: "Feature",
           geometry: {
             type: "Point",
-            coordinates: [routeResult.origin.lon, routeResult.origin.lat],
+            coordinates: [routeResult.origin.snapped_lon, routeResult.origin.snapped_lat],
           },
           properties: { kind: "origin" },
         });
@@ -533,49 +533,6 @@ export function AssamMap({
         },
       });
 
-      map.addSource("evac-route", {
-        type: "geojson",
-        data: routeGeoJson,
-      });
-      map.addLayer({
-        id: "evac-route-casing",
-        type: "line",
-        source: "evac-route",
-        filter: ["==", ["geometry-type"], "LineString"],
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": "#04261a", "line-width": 9, "line-opacity": 0.92 },
-      });
-      map.addLayer({
-        id: "evac-route-line",
-        type: "line",
-        source: "evac-route",
-        filter: ["==", ["geometry-type"], "LineString"],
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: {
-          "line-color": "#30d158",
-          "line-width": 4.8,
-          "line-dasharray": [1.8, 1.1],
-        },
-      });
-      map.addLayer({
-        id: "evac-endpoints",
-        type: "circle",
-        source: "evac-route",
-        filter: ["==", ["geometry-type"], "Point"],
-        paint: {
-          "circle-radius": 10,
-          "circle-color": [
-            "match",
-            ["get", "kind"],
-            "origin",
-            "#ff3b30",
-            "#28cd41",
-          ],
-          "circle-stroke-color": "#ffffff",
-          "circle-stroke-width": 2.6,
-        },
-      });
-
       map.addSource("india-zones", {
         type: "geojson",
         data: zonesGeoJson,
@@ -642,6 +599,49 @@ export function AssamMap({
           "text-color": "#ffffff",
           "text-halo-color": "#071017",
           "text-halo-width": 1.8,
+        },
+      });
+
+      map.addSource("evac-route", {
+        type: "geojson",
+        data: routeGeoJson,
+      });
+      map.addLayer({
+        id: "evac-route-casing",
+        type: "line",
+        source: "evac-route",
+        filter: ["==", ["geometry-type"], "LineString"],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#04261a", "line-width": 9, "line-opacity": 0.92 },
+      });
+      map.addLayer({
+        id: "evac-route-line",
+        type: "line",
+        source: "evac-route",
+        filter: ["==", ["geometry-type"], "LineString"],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": "#30d158",
+          "line-width": 4.8,
+          "line-dasharray": [1.8, 1.1],
+        },
+      });
+      map.addLayer({
+        id: "evac-endpoints",
+        type: "circle",
+        source: "evac-route",
+        filter: ["==", ["geometry-type"], "Point"],
+        paint: {
+          "circle-radius": 10,
+          "circle-color": [
+            "match",
+            ["get", "kind"],
+            "origin",
+            "#ff3b30",
+            "#28cd41",
+          ],
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2.6,
         },
       });
 
