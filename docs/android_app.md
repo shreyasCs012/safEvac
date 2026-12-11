@@ -1,56 +1,56 @@
-# Android app and private hosting
+# safEvac web and Android app
 
-## Android Studio
+## Android Studio and Gradle
 
-Open the `android/` directory as a project in Android Studio. Let Gradle sync, select the `app` run configuration, and run it on a phone or emulator. The app opens the responsive website inside Android WebView so both platforms share the interactive Cesium map, station views, research pages, and backend status.
+Open the `android/` directory as a project in Android Studio, or build from PowerShell with `.\gradlew.bat assembleDebug`. When the repository sits inside a OneDrive-synced folder, `android/build.gradle.kts` automatically redirects Gradle build outputs to `%TEMP%/safevac-android-build/` so OneDrive file locks do not block incremental builds.
 
-For local emulator development, start the API on `127.0.0.1:8010` and the website on `127.0.0.1:5175`, then run `adb reverse tcp:5175 tcp:5175`. The website calls the API through Vite's `/api` proxy. Recreate the reverse mapping after restarting ADB or the emulator. Debug builds allow HTTP for this loopback-only workflow.
+For local emulator development:
 
-For a physical phone on the same tailnet, set `CITY_TWIN_WEB_APP_URL` to the private HTTPS website origin at build time. Release builds permit HTTPS only and do not include a Tailscale hostname or credentials. Keep development listeners bound to `127.0.0.1`; do not expose them to the LAN.
+1. Start MongoDB on `127.0.0.1:27017` (configured in root `.env`).
+2. Start the FastAPI backend on `127.0.0.1:8010`.
+3. Start the Vite frontend on `127.0.0.1:5175`.
+4. Map both ports over ADB:
+   ```powershell
+   adb reverse tcp:8010 tcp:8010
+   adb reverse tcp:5175 tcp:5175
+   ```
+5. Debug builds (`org.citytwin.mobile.workspace`) load `http://127.0.0.1:5175` inside Android WebView with cleartext HTTP enabled for loopback only.
 
-The site uses `/api/assam/*` station, historical observation, model-info, model-feature inventory, backtest, performance, and prediction-status endpoints, plus `GET /api/simulations`. MongoDB stores simulation metadata; historical stage data and model artifacts remain local files. This checkout has the station-day archive and four retrospective model artifacts, but no Assam boundary GeoJSON, flood extent polygons, elevation raster, or routable evacuation network. The map therefore shows OpenStreetMap road and place tiles with gauge points; it does not paint geographic hazard zones or claim evacuation routes. Historical stage units and vertical datum are undocumented. No live observations or operational predictions are configured.
+For a physical phone on the same tailnet, set `CITY_TWIN_WEB_APP_URL` to a private HTTPS origin at build time. Release builds permit HTTPS only and do not ship hostnames or credentials.
 
-## Local website and API
+## Map, flood hazard, and evacuation demo
 
-Install dependencies once from the repository root:
+- **Dual-view MapLibre GL JS map** (`frontend/src/components/AssamMap.tsx`):
+  - **Top view**: Esri World Imagery satellite tiles overlaid with OpenFreeMap road lines and labels (`https://tiles.openfreemap.org/planet`).
+  - **Tilted 3D view**: Same area tilted (`pitch: 58°`) with height-extruded OpenStreetMap buildings (`building-3d`).
+  - **Assam** and **World** viewpoints remain one tap away, with provider attributions for Esri World Imagery, OpenFreeMap, OpenStreetMap, and JRC CEMS-GloFAS.
+- **Flood hazard layer** (`backend/app/flood_hazard.py`, prepared via `backend/data_pipeline/prepare_glofas_assam.py`):
+  - Uses real georeferenced JRC CEMS-GloFAS 100-year return period (`RP100`) data (`ID200_N30_E90_RP100_depth_reclass.tif`, ODbL v1.0).
+  - Red = high modelled depth (`>= 3 m`), Amber = lower modelled depth (`< 3 m`), Green = no flooding mapped in this scenario (never labeled "safe").
+  - If the hazard layer files are absent locally, `/api/assam/flood-hazard` returns `available: false` and the map displays gauge stations colored by their latest archived warning/danger status with an explicit unavailability notice.
+- **Evacuation routing demo** (`backend/app/evacuation.py`):
+  - Decodes real OpenStreetMap road networks and shelter POIs (hospitals, clinics, schools, colleges, community centres) from OpenFreeMap vector tiles and routes from a tapped point to the nearest reachable shelter avoiding mapped RP100 hazard cells.
+  - Explicitly labeled **`demo, not official evacuation guidance`**.
+- **Data limitations**:
+  - `data/historical/raw/New folder/assam_station_day_24h_48h (1).csv` is present locally, while `assam_rc_2024-11.geojson` is not in the current checkout (`/api/assam/boundaries` returns HTTP 503 and is handled gracefully; ingest `New folder.zip` with `backend/data_pipeline/ingest_archive.py` if boundaries are needed).
+  - No live river-gauge feed is connected; historical stage units and datum remain undocumented.
+
+## Local commands
 
 ```powershell
-python -m pip install -e .\backend
-Push-Location frontend
-npm ci
-Pop-Location
-```
-
-Run the API and frontend in separate PowerShell windows from the repository root:
-
-```powershell
-Push-Location backend
+# Backend (from backend/)
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8010
-```
+python -m pytest -q
 
-```powershell
-Push-Location frontend
+# Frontend (from frontend/)
 npm run dev
+npm run build
+
+# Android (from android/)
+.\gradlew.bat assembleDebug
 ```
 
-The website is at `http://127.0.0.1:5175/`. Vite proxies `/api/*` to the loopback API at `http://127.0.0.1:8010`; port 5175 is fixed and fails clearly if it is already occupied. The API health check is `http://127.0.0.1:8010/api/health`. For the Android WebView preview, run `adb reverse tcp:5175 tcp:5175`.
+## Verification log — 2026-12-11
 
-To stop either service, press `Ctrl+C` in its terminal. Both listeners are bound to `127.0.0.1`; they are not exposed to the LAN or tailnet.
-
-Remote phone access requires a separate private HTTPS deployment and an enrolled phone on the same tailnet. Do not expose these development ports publicly.
-
-## Backend contract and limitations
-
-The Assam endpoints read the supplied local historical archive, station geography registry, experiment report, and hash-matched local model artifacts. The simulation API returns MongoDB run metadata and safe output references only. It does not serve raster bytes; the Android app displays reference paths as metadata. If MongoDB is not configured or unreachable, the simulation list displays the API's unavailable state. `GET /api/health` reports API and database status. No operational gauge feed, prediction, or warning is available.
-
-The Windows host has Tailscale 1.104.7 installed and reports connected at `100.74.126.99`; the other listed tailnet devices are offline. `tailscale serve status` currently reports no Serve configuration. Android Studio and SDK platform 34/build tools are installed.
-
-## Local emulator verification — 2026-12-11
-
-- Updated the workspace clone to fork commit `61d2b3b` (`feat(assam): add model feature inventory and scenario lab`). The Android app now reads `/api/assam/models/features` and renders the feature order, descriptions, and availability in Research.
-- The API 35 AVD had an offline ADB transport. A graceful emulator shutdown and a clean boot with `-no-snapshot-load` restored `emulator-5554` to `device`; no AVD data was wiped.
-- The website and API run at `127.0.0.1:5175` and `127.0.0.1:8010`. The Android WebView uses `adb reverse tcp:5175 tcp:5175`; Vite proxies its API calls to the backend.
-- The Android workspace app now displays the shared website. `CITY_TWIN_WEB_APP_URL` configures a private HTTPS site for a physical phone; debug defaults to loopback port 5175.
-- MongoDB is running as a Windows service. After restarting the API with the root `.env` settings, `/api/health` reports `{"status":"ok","database":"connected"}`. All four model-performance endpoints return HTTP 200.
-- The rendered site has a global globe and Assam corridor viewpoint with OSM roads and gauge points. The checkout does not contain an Assam boundary/flood polygon layer or routable evacuation graph, so it cannot yet accurately shade flood zones or calculate evacuation routes. There is no live gauge feed.
-- The generated APK and emulator screenshot are local review artifacts under `work/private-host/` and are ignored by Git.
+- Verified MongoDB (`127.0.0.1:27017`), FastAPI (`127.0.0.1:8010`), and Vite (`127.0.0.1:5175`); `/api/health` returned `{"status":"ok","database":"connected"}` through the Vite proxy, along with station, history, backtest, model-info/features/performance, scenario, flood-hazard, and evacuation endpoints.
+- Verified on `Medium_Phone_API_35` (`emulator-5554`, cold boot with `-no-snapshot-load`, `adb reverse` on `8010` and `5175`) inside `org.citytwin.mobile.workspace`: confirmed `API READY` and `DB CONNECTED` in the framed `safEvac` UI, Esri satellite + OpenFreeMap road lines/labels + JRC GloFAS RP100 overlay in Top view, extruded 3D buildings and OSM hazard-avoiding evacuation route to Cotton University (`demo, not official evacuation guidance`) in 3D view, and the Overview station chart drawer.
