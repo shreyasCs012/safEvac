@@ -12,7 +12,9 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query, Response
+
+from app.flood_hazard import FloodHazardRepository
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 REGISTRY_PATH = PROJECT_ROOT / "backend/ml/experiments/assam_river_stage/station_geography.csv"
@@ -34,6 +36,32 @@ def _number(raw: Any) -> float | None:
     except (ValueError, TypeError):
         return None
     return value if math.isfinite(value) else None
+
+
+@lru_cache(maxsize=8)
+def _latest_station_statuses(path_string: str, mtime_ns: int) -> dict[str, str]:
+    latest_by_code: dict[str, tuple[str, str]] = {}
+    for row in _csv_rows(path_string, mtime_ns):
+        code = row.get("stationCode", "").strip()
+        obs_date = row.get("date", "")
+        if not code or not obs_date:
+            continue
+        prev = latest_by_code.get(code)
+        if prev is not None and prev[0] > obs_date:
+            continue
+        lmax = _number(row.get("level_max"))
+        warn = _number(row.get("warning_level"))
+        dang = _number(row.get("danger_level"))
+        if lmax is None:
+            status = "unknown"
+        elif dang is not None and lmax >= dang:
+            status = "danger"
+        elif warn is not None and lmax >= warn:
+            status = "warning"
+        else:
+            status = "normal"
+        latest_by_code[code] = (obs_date, status)
+    return {code: pair[1] for code, pair in latest_by_code.items()}
 
 
 class AssamRepository:
@@ -58,12 +86,18 @@ class AssamRepository:
 
     def stations(self) -> list[dict[str, Any]]:
         rows = self._read(self.registry_path)
+        statuses = (
+            _latest_station_statuses(str(self.dataset_path.resolve()), self.dataset_path.stat().st_mtime_ns)
+            if self.dataset_path.is_file()
+            else {}
+        )
         result = []
         for row in rows:
+            code = row.get("station_code", "")
             status = row.get("coordinate_verification_status", "unverified")
             verified = status == "cross_checked_plausible"
             result.append({
-                "station_code": row.get("station_code", ""),
+                "station_code": code,
                 "station_name": row.get("station_name", ""),
                 "river_name": row.get("river_name") or None,
                 "latitude": _number(row.get("latitude")) if verified else None,
@@ -73,6 +107,7 @@ class AssamRepository:
                 "coordinate_precision": row.get("coordinate_precision") or None,
                 "notes": row.get("notes", ""),
                 "mappable": verified and _number(row.get("latitude")) is not None and _number(row.get("longitude")) is not None,
+                "latest_status": statuses.get(code, "unknown"),
             })
         return result
 
@@ -336,8 +371,12 @@ class AssamRepository:
         return output.getvalue()
 
 
-def create_assam_router(repository: AssamRepository) -> APIRouter:
+def create_assam_router(
+    repository: AssamRepository,
+    flood_hazard: FloodHazardRepository | None = None,
+) -> APIRouter:
     router = APIRouter(prefix="/api/assam", tags=["assam"])
+    hazard_repo = flood_hazard or FloodHazardRepository()
 
     @router.get("/stations")
     def list_stations() -> dict[str, Any]:
@@ -438,5 +477,17 @@ def create_assam_router(repository: AssamRepository) -> APIRouter:
         payload = json.loads(path.read_text(encoding="utf-8-sig"))
         payload["properties"] = {"source": "supplied archive: assam_rc_2024-11.geojson", "crs": "CRS84", "meaning": "administrative revenue-circle context; not a river network or flood extent"}
         return payload
+
+    @router.get("/flood-hazard")
+    def get_flood_hazard() -> dict[str, Any]:
+        return hazard_repo.metadata()
+
+    @router.get("/flood-hazard/tiles/{z}/{x}/{y}.png")
+    def get_flood_hazard_tile(z: int, x: int, y: int) -> Response:
+        meta = hazard_repo.metadata()
+        if not meta.get("available"):
+            raise HTTPException(status_code=503, detail=meta.get("message", "Flood hazard layer is unavailable."))
+        png = hazard_repo.render_tile(z, x, y)
+        return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
 
     return router

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Map as MapLibreMap, type GeoJSONSource, type MapLayerMouseEvent, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { AssamStation } from "../api/assam";
+import { getAssamFloodHazard, type AssamStation, type FloodHazardInfo } from "../api/assam";
 
 export type MapViewMode = "top" | "tilt3d" | "corridor" | "world";
 
@@ -301,6 +301,8 @@ export function AssamMap({
   const mapRef = useRef<MapLibreMap | null>(null);
   const readyRef = useRef(false);
   const [roadsVisible, setRoadsVisible] = useState(true);
+  const [floodVisible, setFloodVisible] = useState(true);
+  const [floodInfo, setFloodInfo] = useState<FloodHazardInfo | null>(null);
   const [view, setView] = useState<MapViewMode>(externalView ?? "top");
   const [boundaryMessage, setBoundaryMessage] = useState(
     "Checking local Assam administrative context…"
@@ -329,7 +331,7 @@ export function AssamMap({
         .filter((s) => s.mappable && s.latitude !== null && s.longitude !== null)
         .map((s) => {
           const isSelected = s.station_code === selectedCode;
-          const state = isSelected ? observedState : "unknown";
+          const state = isSelected ? observedState : (s.latest_status ?? "unknown");
           const color =
             state === "danger"
               ? "#e5756d"
@@ -417,6 +419,39 @@ export function AssamMap({
         map.getCanvas().style.cursor = "";
       });
 
+      getAssamFloodHazard()
+        .then((info) => {
+          if (!mapRef.current) return;
+          setFloodInfo(info);
+          if (!info.available || !info.tile_url || !info.bounds) return;
+          map.addSource("glofas-rp100", {
+            type: "raster",
+            tiles: [info.tile_url],
+            tileSize: 256,
+            bounds: info.bounds,
+            minzoom: 5,
+            maxzoom: 16,
+          });
+          map.addLayer(
+            {
+              id: "glofas-rp100-layer",
+              type: "raster",
+              source: "glofas-rp100",
+              paint: {
+                "raster-opacity": 0.85,
+                "raster-resampling": "nearest",
+              },
+            },
+            "road-minor-casing"
+          );
+        })
+        .catch(() => {
+          setFloodInfo({
+            available: false,
+            message: "JRC CEMS-GloFAS hazard layer unavailable.",
+          });
+        });
+
       fetch("/api/assam/boundaries")
         .then(async (res) => {
           if (!res.ok) throw new Error("unavailable");
@@ -479,6 +514,18 @@ export function AssamMap({
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
     }
   }, [roadsVisible]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current) return;
+    if (map.getLayer("glofas-rp100-layer")) {
+      map.setLayoutProperty(
+        "glofas-rp100-layer",
+        "visibility",
+        floodVisible ? "visible" : "none"
+      );
+    }
+  }, [floodVisible]);
 
   const applyView = (next: MapViewMode, centerOverride?: [number, number]) => {
     setView(next);
@@ -601,13 +648,41 @@ export function AssamMap({
         >
           {roadsVisible ? "Roads on" : "Roads off"}
         </button>
+        {floodInfo?.available ? (
+          <button
+            className={floodVisible ? "active roads-toggle" : "roads-toggle"}
+            onClick={() => setFloodVisible((v) => !v)}
+          >
+            {floodVisible ? "Flood RP100 on" : "Flood RP100 off"}
+          </button>
+        ) : null}
       </div>
       <div className="map-mapkey">
         <strong>MAP LAYERS</strong>
         <span>
           <i className="key-dot key-road" />
-          OpenFreeMap roads, labels &amp; 3D buildings
+          OpenFreeMap roads &amp; 3D buildings
         </span>
+        {floodInfo?.available ? (
+          <>
+            <span>
+              <i className="key-dot key-red" />
+              High modelled depth (&ge;3 m)
+            </span>
+            <span>
+              <i className="key-dot key-amber" />
+              Lower modelled depth (&lt;3 m)
+            </span>
+            <span>
+              <i className="key-dot key-green" />
+              No flooding mapped in RP100
+            </span>
+          </>
+        ) : (
+          <small className="hazard-unavailable-note">
+            Hazard layer unavailable — gauges colored by archived warning/danger status.
+          </small>
+        )}
         <span>
           <i className="key-dot key-green" />
           Gauge below warning
@@ -621,9 +696,9 @@ export function AssamMap({
           Gauge at danger
         </span>
         <small>
-          {view === "tilt3d"
-            ? "Tilted 3D view with extruded OpenStreetMap buildings."
-            : "Top-down Esri World Imagery with road lines and labels."}
+          {floodInfo?.available
+            ? "JRC CEMS-GloFAS 100-year modelled flood hazard. Green shows unflooded cells in this scenario only."
+            : "Archived station readings only."}
         </small>
       </div>
       <span className="map-context-note">{boundaryMessage}</span>
@@ -647,6 +722,18 @@ export function AssamMap({
         >
           © OpenStreetMap
         </a>
+        {floodInfo?.available ? (
+          <>
+            {" · "}
+            <a
+              href="https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/CEMS-GLOFAS/flood_hazard/README.txt"
+              target="_blank"
+              rel="noreferrer"
+            >
+              JRC CEMS-GloFAS (ODbL)
+            </a>
+          </>
+        ) : null}
       </div>
     </section>
   );
