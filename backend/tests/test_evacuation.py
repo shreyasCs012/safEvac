@@ -50,4 +50,5 @@ def test_route_response_includes_demo_disclaimer(tmp_path):
     assert route["available"] is True
     assert route["label"] == "demo, not official evacuation guidance"
     assert route["avoids_all_mapped_hazard"] is True
+    assert route["estimated_time_min"] >= 0.5
     assert route["geojson"]["geometry"]["type"] == "LineString"

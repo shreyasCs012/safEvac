@@ -107,6 +107,7 @@ export type EvacuationShelter = {
   lat: number;
   lon: number;
   hazard_level: number | null;
+  outside_mapped_flood?: boolean;
 };
 
 export type EvacuationRouteResult = {
@@ -124,6 +125,7 @@ export type EvacuationRouteResult = {
   };
   shelter?: EvacuationShelter;
   distance_m?: number;
+  estimated_time_min?: number;
   avoids_all_mapped_hazard?: boolean;
   hazard_edges_crossed?: number;
   max_hazard_level_crossed?: number;

@@ -46,6 +46,8 @@ _EMPTY_TILE_PNG = _empty_png()
 @dataclass(frozen=True)
 class GeoTiffTileIndex:
     path: Path
+    path_str: str
+    mtime_ns: int
     width: int
     height: int
     west: float
@@ -60,6 +62,7 @@ class GeoTiffTileIndex:
 
 def _index_geotiff(tif_path: Path) -> GeoTiffTileIndex:
     Image.MAX_IMAGE_PIXELS = None
+    mtime_ns = tif_path.stat().st_mtime_ns
     with Image.open(tif_path) as img:
         tags = dict(img.tag_v2)
         w, h = img.size
@@ -67,6 +70,8 @@ def _index_geotiff(tif_path: Path) -> GeoTiffTileIndex:
     lon0, lat0 = float(tags[33922][3]), float(tags[33922][4])
     return GeoTiffTileIndex(
         path=tif_path,
+        path_str=str(tif_path.resolve()),
+        mtime_ns=mtime_ns,
         width=w,
         height=h,
         west=lon0,
@@ -167,6 +172,7 @@ class FloodHazardRepository:
             )
         )
         self._tif_tiles: list[GeoTiffTileIndex] = []
+        self._arr_cache: dict[str, np.ndarray] = {}
         self._grid: np.ndarray | None = None
         self._meta: dict[str, Any] | None = None
         self._loaded = False
@@ -243,6 +249,13 @@ class FloodHazardRepository:
             ],
         }
 
+    def _tile_array(self, tile: GeoTiffTileIndex) -> np.ndarray:
+        arr = self._arr_cache.get(tile.path_str)
+        if arr is None:
+            arr = _decode_geotiff_cached(tile.path_str, tile.mtime_ns)
+            self._arr_cache[tile.path_str] = arr
+        return arr
+
     def raw_code_at(self, lat: float, lon: float) -> int | None:
         if not self._ensure_loaded():
             return None
@@ -251,7 +264,7 @@ class FloodHazardRepository:
                 if tile.west <= lon < tile.east and tile.south <= lat <= tile.north:
                     col = int((lon - tile.origin_lon) / tile.sx)
                     row = int((tile.origin_lat - lat) / tile.sy)
-                    arr = _decode_geotiff_cached(str(tile.path.resolve()), tile.path.stat().st_mtime_ns)
+                    arr = self._tile_array(tile)
                     if 0 <= row < arr.shape[0] and 0 <= col < arr.shape[1]:
                         return int(arr[row, col])
             return None
@@ -313,7 +326,7 @@ class FloodHazardRepository:
                 valid_r = in_lat & (lats >= t.south) & (lats <= t.north)
                 if not (np.any(valid_c) and np.any(valid_r)):
                     continue
-                arr = _decode_geotiff_cached(str(t.path.resolve()), t.path.stat().st_mtime_ns)
+                arr = self._tile_array(t)
                 cols = np.clip(np.floor((lons - t.origin_lon) / t.sx).astype(np.int64), 0, t.width - 1)
                 rows = np.clip(np.floor((t.origin_lat - lats) / t.sy).astype(np.int64), 0, t.height - 1)
                 sampled = arr[np.ix_(rows, cols)]

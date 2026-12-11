@@ -421,6 +421,7 @@ export function AssamMap({
           name: sh.name,
           category: sh.category,
           hazard: sh.hazard_level ?? 0,
+          outside: sh.outside_mapped_flood !== false ? 1 : 0,
         },
       })),
     }),
@@ -497,10 +498,15 @@ export function AssamMap({
         source: "evac-shelters",
         minzoom: 12,
         paint: {
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 4, 15, 6.5],
-          "circle-color": "#45d9b8",
-          "circle-stroke-color": "#06141a",
-          "circle-stroke-width": 1.6,
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 4.5, 15, 7],
+          "circle-color": [
+            "case",
+            ["==", ["get", "outside"], 1],
+            "#28cd41",
+            "#ff453a",
+          ],
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 1.8,
         },
       });
       map.addLayer({
@@ -516,9 +522,14 @@ export function AssamMap({
           "text-anchor": "top",
         },
         paint: {
-          "text-color": "#9ef2de",
+          "text-color": [
+            "case",
+            ["==", ["get", "outside"], 1],
+            "#a8f5b8",
+            "#ffb4ad",
+          ],
           "text-halo-color": "#061219",
-          "text-halo-width": 1.5,
+          "text-halo-width": 1.6,
         },
       });
 
@@ -532,7 +543,7 @@ export function AssamMap({
         source: "evac-route",
         filter: ["==", ["geometry-type"], "LineString"],
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": "#04262b", "line-width": 8, "line-opacity": 0.9 },
+        paint: { "line-color": "#04261a", "line-width": 9, "line-opacity": 0.92 },
       });
       map.addLayer({
         id: "evac-route-line",
@@ -541,9 +552,9 @@ export function AssamMap({
         filter: ["==", ["geometry-type"], "LineString"],
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
-          "line-color": "#49f5d4",
-          "line-width": 4.2,
-          "line-dasharray": [1.5, 1.2],
+          "line-color": "#30d158",
+          "line-width": 4.8,
+          "line-dasharray": [1.8, 1.1],
         },
       });
       map.addLayer({
@@ -552,16 +563,16 @@ export function AssamMap({
         source: "evac-route",
         filter: ["==", ["geometry-type"], "Point"],
         paint: {
-          "circle-radius": 8,
+          "circle-radius": 10,
           "circle-color": [
             "match",
             ["get", "kind"],
             "origin",
-            "#ffde6b",
-            "#49f5d4",
+            "#ff3b30",
+            "#28cd41",
           ],
-          "circle-stroke-color": "#06121a",
-          "circle-stroke-width": 2.4,
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2.6,
         },
       });
 
@@ -978,7 +989,7 @@ export function AssamMap({
           </span>
           <span>
             <i className="key-dot key-shelter" />
-            OSM shelters ({shelters.length} nearby)
+            Green dot: shelter outside mapped flood ({shelters.filter((s) => s.outside_mapped_flood !== false).length})
           </span>
           {floodInfo?.available ? (
             <>
@@ -1033,17 +1044,17 @@ export function AssamMap({
             </button>
           </div>
           {routeBusy ? (
-            <p>Routing via OpenStreetMap roads avoiding mapped RP100 hazard…</p>
+            <p>Optimizing time &amp; deflecting mapped flood areas…</p>
           ) : routeResult?.available && routeResult.shelter ? (
             <>
               <strong>
-                {routeResult.shelter.name} ({routeResult.shelter.category})
+                Red origin → {routeResult.shelter.name} ({routeResult.shelter.category})
               </strong>
               <span>
-                {routeResult.distance_m} m road path ·{" "}
+                ~{routeResult.estimated_time_min ?? 1} min ({routeResult.distance_m} m) ·{" "}
                 {routeResult.avoids_all_mapped_hazard
-                  ? "Avoids all mapped RP100 hazard cells"
-                  : `Escapes mapped hazard (${routeResult.hazard_edges_crossed} wet segment(s))`}
+                  ? "Deflects every mapped RP100 flood cell"
+                  : `Exits mapped flood (${routeResult.hazard_edges_crossed} wet segment(s)) then deflects hazard`}
               </span>
             </>
           ) : (

@@ -27,6 +27,17 @@ ROUTABLE_ROAD_CLASSES = {
     "track",
     "path",
 }
+ROAD_SPEED_MPS = {
+    "motorway": 12.5,
+    "trunk": 12.5,
+    "primary": 10.5,
+    "secondary": 9.0,
+    "tertiary": 7.5,
+    "minor": 6.0,
+    "service": 4.2,
+    "track": 3.5,
+    "path": 1.4,
+}
 SHELTER_CLASSES = {
     "hospital": "Hospital",
     "clinic": "Clinic",
@@ -240,7 +251,7 @@ class EvacuationRouter:
                 nodes[key] = (lat, lon)
             return key
 
-        def add_edge(u: tuple[int, int], v: tuple[int, int]) -> None:
+        def add_edge(u: tuple[int, int], v: tuple[int, int], road_class: str = "minor") -> None:
             if u == v:
                 return
             lat1, lon1 = nodes[u]
@@ -248,14 +259,28 @@ class EvacuationRouter:
             dist = haversine_m(lat1, lon1, lat2, lon2)
             if dist <= 0.1:
                 return
-            h_vals = [
-                self.flood_hazard.hazard_level_at(lat1, lon1) or 0,
-                self.flood_hazard.hazard_level_at((lat1 + lat2) / 2.0, (lon1 + lon2) / 2.0) or 0,
-                self.flood_hazard.hazard_level_at(lat2, lon2) or 0,
-            ]
-            eh = max(h_vals)
-            adj.setdefault(u, []).append((v, dist, eh))
-            adj.setdefault(v, []).append((u, dist, eh))
+            steps = max(2, int(math.ceil(dist / 30.0)))
+            eh = 0
+            for s in range(steps + 1):
+                t = s / float(steps)
+                slat = lat1 + (lat2 - lat1) * t
+                slon = lon1 + (lon2 - lon1) * t
+                hl = self.flood_hazard.hazard_level_at(slat, slon) or 0
+                if hl > eh:
+                    eh = hl
+                    if eh == 2:
+                        break
+            speed = ROAD_SPEED_MPS.get(road_class, 6.0)
+            travel_sec = dist / speed
+            # Mild preference away from edges immediately bordering Red (>=3m) cells
+            if eh == 0:
+                mid_lat, mid_lon = (lat1 + lat2) / 2.0, (lon1 + lon2) / 2.0
+                for dlat, dlon in ((0.0007, 0.0), (-0.0007, 0.0), (0.0, 0.0007), (0.0, -0.0007)):
+                    if (self.flood_hazard.hazard_level_at(mid_lat + dlat, mid_lon + dlon) or 0) == 2:
+                        travel_sec *= 1.35
+                        break
+            adj.setdefault(u, []).append((v, dist, travel_sec, eh))
+            adj.setdefault(v, []).append((u, dist, travel_sec, eh))
 
         for dx in (-1, 0, 1):
             for dy in (-1, 0, 1):
@@ -268,7 +293,8 @@ class EvacuationRouter:
                 if "transportation" in layers:
                     ext, feats = layers["transportation"]
                     for gtype, props, geom in feats:
-                        if gtype != 2 or props.get("class") not in ROUTABLE_ROAD_CLASSES:
+                        rclass = str(props.get("class") or "")
+                        if gtype != 2 or rclass not in ROUTABLE_ROAD_CLASSES:
                             continue
                         for line in _decode_geom(geom, gtype):
                             if len(line) < 2:
@@ -276,7 +302,7 @@ class EvacuationRouter:
                             prev_k = snap(*_mvt_px_to_latlon(line[0][0], line[0][1], tx, ty, z, ext))
                             for px, py in line[1:]:
                                 cur_k = snap(*_mvt_px_to_latlon(px, py, tx, ty, z, ext))
-                                add_edge(prev_k, cur_k)
+                                add_edge(prev_k, cur_k, rclass)
                                 prev_k = cur_k
 
                 if "poi" in layers:
@@ -301,12 +327,19 @@ class EvacuationRouter:
                         seen_shelters.add(dedup_key)
                         category = SHELTER_CLASSES.get(psub) or SHELTER_CLASSES.get(pclass) or "Shelter"
                         haz = self.flood_hazard.hazard_level_at(lat, lon)
+                        near_red = False
+                        if (haz or 0) == 0:
+                            for dlat, dlon in ((0.0008, 0.0), (-0.0008, 0.0), (0.0, 0.0008), (0.0, -0.0008)):
+                                if (self.flood_hazard.hazard_level_at(lat + dlat, lon + dlon) or 0) == 2:
+                                    near_red = True
+                                    break
                         shelters.append({
                             "name": name,
                             "category": category,
                             "lat": lat,
                             "lon": lon,
                             "hazard_level": haz,
+                            "outside_mapped_flood": (haz or 0) == 0 and not near_red,
                         })
 
         # Bridge tiny MVT vertex-snapping gaps (<= 22 m) and T-junctions across road classes.
@@ -321,7 +354,7 @@ class EvacuationRouter:
                     nbrs.extend(buckets.get((bk[0] + dlat, bk[1] + dlon), ()))
             for u in keys:
                 ulat, ulon = nodes[u]
-                existing = {v for v, _, _ in adj.get(u, ())}
+                existing = {edge[0] for edge in adj.get(u, ())}
                 for v in nbrs:
                     if v <= u or v in existing:
                         continue
@@ -339,7 +372,7 @@ class EvacuationRouter:
             for dlat in (-1, 0, 1):
                 for dlon in (-1, 0, 1):
                     for v in buckets.get((bk[0] + dlat, bk[1] + dlon), ()):
-                        if v == u or any(nb == u for nb, _, _ in adj.get(v, ())):
+                        if v == u or any(edge[0] == u for edge in adj.get(v, ())):
                             continue
                         d = haversine_m(ulat, ulon, nodes[v][0], nodes[v][1])
                         if d < best_d:
@@ -378,7 +411,7 @@ class EvacuationRouter:
 
     @staticmethod
     def _dijkstra(
-        adj: dict[tuple[int, int], list[tuple[tuple[int, int], float, int]]],
+        adj: dict[tuple[int, int], list[tuple[Any, ...]]],
         start: tuple[int, int],
         targets: dict[tuple[int, int], list[dict[str, Any]]],
         *,
@@ -408,11 +441,16 @@ class EvacuationRouter:
                     cur = prev[cur]
                 path.reverse()
                 return path, targets[u][0], cost, haz_edges, max_haz
-            for v, dist, eh in adj.get(u, ()):
+            for edge in adj.get(u, ()):
+                if len(edge) == 4:
+                    v, _dist, travel_sec, eh = edge
+                else:
+                    v, dist, eh = edge
+                    travel_sec = dist / 6.0
                 if strict_dry and eh > 0:
                     continue
-                mult = 1.0 if eh == 0 else (20.0 if eh == 1 else 250.0)
-                nc = cost + dist * mult
+                mult = 1.0 if eh == 0 else (30.0 if eh == 1 else 600.0)
+                nc = cost + travel_sec * mult
                 if nc < best_cost.get(v, float("inf")):
                     best_cost[v] = nc
                     prev[v] = u
@@ -445,6 +483,7 @@ class EvacuationRouter:
             }
 
         dry_targets: dict[tuple[int, int], list[dict[str, Any]]] = {}
+        fallback_dry_targets: dict[tuple[int, int], list[dict[str, Any]]] = {}
         all_targets: dict[tuple[int, int], list[dict[str, Any]]] = {}
         for sh in shelters:
             m = self._nearest_node(nodes, sh["lat"], sh["lon"], max_dist_m=600.0)
@@ -452,10 +491,12 @@ class EvacuationRouter:
                 continue
             s_node = m[0]
             all_targets.setdefault(s_node, []).append(sh)
-            if (sh.get("hazard_level") or 0) == 0:
+            if sh.get("outside_mapped_flood", (sh.get("hazard_level") or 0) == 0):
                 dry_targets.setdefault(s_node, []).append(sh)
+            elif (sh.get("hazard_level") or 0) == 0:
+                fallback_dry_targets.setdefault(s_node, []).append(sh)
 
-        targets = dry_targets or all_targets
+        targets = dry_targets or fallback_dry_targets or all_targets
         start_node, snap_dist = start_candidates[0]
         result = None
         for cand_node, cand_dist in start_candidates:
@@ -478,12 +519,22 @@ class EvacuationRouter:
                 "message": "No connected OpenStreetMap road path found to a nearby shelter.",
             }
 
-        path_nodes, shelter, _cost, haz_edges, max_haz = result
+        path_nodes, shelter, total_cost, haz_edges, max_haz = result
         coords = [[nodes[k][1], nodes[k][0]] for k in path_nodes]
         distance_m = sum(
             haversine_m(nodes[path_nodes[i]][0], nodes[path_nodes[i]][1], nodes[path_nodes[i + 1]][0], nodes[path_nodes[i + 1]][1])
             for i in range(len(path_nodes) - 1)
         )
+        # Recompute unpenalized travel time along chosen path
+        est_seconds = 0.0
+        for i in range(len(path_nodes) - 1):
+            u, v = path_nodes[i], path_nodes[i + 1]
+            edge = next((e for e in adj.get(u, ()) if e[0] == v), None)
+            if edge and len(edge) == 4:
+                est_seconds += edge[2]
+            else:
+                est_seconds += haversine_m(nodes[u][0], nodes[u][1], nodes[v][0], nodes[v][1]) / 6.0
+        est_minutes = max(0.5, round(est_seconds / 60.0, 1))
         start_haz = self.flood_hazard.hazard_level_at(lat, lon)
 
         return {
@@ -499,6 +550,7 @@ class EvacuationRouter:
             },
             "shelter": shelter,
             "distance_m": round(distance_m, 1),
+            "estimated_time_min": est_minutes,
             "avoids_all_mapped_hazard": haz_edges == 0 and (shelter.get("hazard_level") or 0) == 0,
             "hazard_edges_crossed": haz_edges,
             "max_hazard_level_crossed": max_haz,
@@ -509,6 +561,7 @@ class EvacuationRouter:
                     "shelter_name": shelter["name"],
                     "shelter_category": shelter["category"],
                     "distance_m": round(distance_m, 1),
+                    "estimated_time_min": est_minutes,
                 },
                 "geometry": {
                     "type": "LineString",
