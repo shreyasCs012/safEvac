@@ -311,6 +311,9 @@ export function AssamMap({
   const [roadsVisible, setRoadsVisible] = useState(true);
   const [floodVisible, setFloodVisible] = useState(true);
   const [evacTapMode, setEvacTapMode] = useState(true);
+  const [legendOpen, setLegendOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 720 : true
+  );
   const [floodInfo, setFloodInfo] = useState<FloodHazardInfo | null>(null);
   const [shelters, setShelters] = useState<EvacuationShelter[]>([]);
   const [routeResult, setRouteResult] = useState<EvacuationRouteResult | null>(null);
@@ -443,6 +446,8 @@ export function AssamMap({
       attributionControl: false,
     });
     mapRef.current = map;
+    const ro = new ResizeObserver(() => map.resize());
+    ro.observe(container.current);
 
     map.on("load", () => {
       readyRef.current = true;
@@ -651,6 +656,7 @@ export function AssamMap({
     });
 
     return () => {
+      ro.disconnect();
       readyRef.current = false;
       map.remove();
       mapRef.current = null;
@@ -851,55 +857,63 @@ export function AssamMap({
         >
           Route demo
         </button>
+        <button
+          className={legendOpen ? "active roads-toggle" : "roads-toggle"}
+          onClick={() => setLegendOpen((v) => !v)}
+        >
+          {legendOpen ? "Hide key" : "Map key"}
+        </button>
       </div>
-      <div className="map-mapkey">
-        <strong>MAP LAYERS</strong>
-        <span>
-          <i className="key-dot key-road" />
-          OpenFreeMap roads &amp; 3D buildings
-        </span>
-        <span>
-          <i className="key-dot key-shelter" />
-          OSM shelters ({shelters.length} nearby)
-        </span>
-        {floodInfo?.available ? (
-          <>
-            <span>
-              <i className="key-dot key-red" />
-              High modelled depth (&ge;3 m)
-            </span>
-            <span>
-              <i className="key-dot key-amber" />
-              Lower modelled depth (&lt;3 m)
-            </span>
-            <span>
-              <i className="key-dot key-green" />
-              No flooding mapped in RP100
-            </span>
-          </>
-        ) : (
-          <small className="hazard-unavailable-note">
-            Hazard layer unavailable — gauges colored by archived warning/danger status.
+      {legendOpen && (
+        <div className="map-mapkey">
+          <strong>MAP LAYERS</strong>
+          <span>
+            <i className="key-dot key-road" />
+            OpenFreeMap roads &amp; 3D buildings
+          </span>
+          <span>
+            <i className="key-dot key-shelter" />
+            OSM shelters ({shelters.length} nearby)
+          </span>
+          {floodInfo?.available ? (
+            <>
+              <span>
+                <i className="key-dot key-red" />
+                High modelled depth (&ge;3 m)
+              </span>
+              <span>
+                <i className="key-dot key-amber" />
+                Lower modelled depth (&lt;3 m)
+              </span>
+              <span>
+                <i className="key-dot key-green" />
+                No flooding mapped in RP100
+              </span>
+            </>
+          ) : (
+            <small className="hazard-unavailable-note">
+              Hazard layer unavailable — gauges colored by archived warning/danger status.
+            </small>
+          )}
+          <span>
+            <i className="key-dot key-green" />
+            Gauge below warning
+          </span>
+          <span>
+            <i className="key-dot key-amber" />
+            Gauge at warning
+          </span>
+          <span>
+            <i className="key-dot key-red" />
+            Gauge at danger
+          </span>
+          <small>
+            {floodInfo?.available
+              ? "JRC CEMS-GloFAS 100-year modelled flood hazard. Green shows unflooded cells in this scenario only."
+              : "Archived station readings only."}
           </small>
-        )}
-        <span>
-          <i className="key-dot key-green" />
-          Gauge below warning
-        </span>
-        <span>
-          <i className="key-dot key-amber" />
-          Gauge at warning
-        </span>
-        <span>
-          <i className="key-dot key-red" />
-          Gauge at danger
-        </span>
-        <small>
-          {floodInfo?.available
-            ? "JRC CEMS-GloFAS 100-year modelled flood hazard. Green shows unflooded cells in this scenario only."
-            : "Archived station readings only."}
-        </small>
-      </div>
+        </div>
+      )}
       <span className="map-context-note">{boundaryMessage}</span>
       {(routeBusy || routeResult) && (
         <div className="evac-route-card" role="status">
