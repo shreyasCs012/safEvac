@@ -14,6 +14,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Query, Response
 
+from app.evacuation import EvacuationRouter
 from app.flood_hazard import FloodHazardRepository
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -374,9 +375,11 @@ class AssamRepository:
 def create_assam_router(
     repository: AssamRepository,
     flood_hazard: FloodHazardRepository | None = None,
+    evacuation_router: EvacuationRouter | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/assam", tags=["assam"])
     hazard_repo = flood_hazard or FloodHazardRepository()
+    evac_router = evacuation_router or EvacuationRouter(flood_hazard=hazard_repo)
 
     @router.get("/stations")
     def list_stations() -> dict[str, Any]:
@@ -489,5 +492,26 @@ def create_assam_router(
             raise HTTPException(status_code=503, detail=meta.get("message", "Flood hazard layer is unavailable."))
         png = hazard_repo.render_tile(z, x, y)
         return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
+
+    @router.get("/evacuation/shelters")
+    def get_evacuation_shelters(
+        lat: float = Query(default=26.1903, ge=-85.0, le=85.0),
+        lon: float = Query(default=91.745, ge=-180.0, le=180.0),
+        limit: int = Query(default=80, ge=1, le=200),
+    ) -> dict[str, Any]:
+        shelters = evac_router.shelters_near(lat, lon, limit=limit)
+        return {
+            "shelters": shelters,
+            "count": len(shelters),
+            "label": "demo, not official evacuation guidance",
+            "attribution": "OpenStreetMap POIs via OpenFreeMap (ODbL)",
+        }
+
+    @router.get("/evacuation/route")
+    def get_evacuation_route(
+        lat: float = Query(..., ge=-85.0, le=85.0),
+        lon: float = Query(..., ge=-180.0, le=180.0),
+    ) -> dict[str, Any]:
+        return evac_router.route_to_shelter(lat, lon)
 
     return router

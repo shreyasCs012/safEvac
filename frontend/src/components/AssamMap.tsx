@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Map as MapLibreMap, type GeoJSONSource, type MapLayerMouseEvent, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { getAssamFloodHazard, type AssamStation, type FloodHazardInfo } from "../api/assam";
+import {
+  getAssamEvacRoute,
+  getAssamEvacShelters,
+  getAssamFloodHazard,
+  type AssamStation,
+  type EvacuationRouteResult,
+  type EvacuationShelter,
+  type FloodHazardInfo,
+} from "../api/assam";
 
 export type MapViewMode = "top" | "tilt3d" | "corridor" | "world";
 
@@ -302,8 +310,14 @@ export function AssamMap({
   const readyRef = useRef(false);
   const [roadsVisible, setRoadsVisible] = useState(true);
   const [floodVisible, setFloodVisible] = useState(true);
+  const [evacTapMode, setEvacTapMode] = useState(true);
   const [floodInfo, setFloodInfo] = useState<FloodHazardInfo | null>(null);
+  const [shelters, setShelters] = useState<EvacuationShelter[]>([]);
+  const [routeResult, setRouteResult] = useState<EvacuationRouteResult | null>(null);
+  const [routeBusy, setRouteBusy] = useState(false);
   const [view, setView] = useState<MapViewMode>(externalView ?? "top");
+  const evacTapRef = useRef(evacTapMode);
+  evacTapRef.current = evacTapMode;
   const [boundaryMessage, setBoundaryMessage] = useState(
     "Checking local Assam administrative context…"
   );
@@ -358,6 +372,64 @@ export function AssamMap({
     [stations, selectedCode, observedState]
   );
 
+  const sheltersGeoJson = useMemo<GeoJSON.FeatureCollection>(
+    () => ({
+      type: "FeatureCollection",
+      features: shelters.map((sh) => ({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [sh.lon, sh.lat] },
+        properties: {
+          name: sh.name,
+          category: sh.category,
+          hazard: sh.hazard_level ?? 0,
+        },
+      })),
+    }),
+    [shelters]
+  );
+
+  const routeGeoJson = useMemo<GeoJSON.FeatureCollection>(() => {
+    const features: GeoJSON.Feature[] = [];
+    if (routeResult?.available && routeResult.geojson) {
+      features.push(routeResult.geojson);
+      if (routeResult.origin) {
+        features.push({
+          type: "Feature",
+          geometry: {
+            type: "Point",
+            coordinates: [routeResult.origin.lon, routeResult.origin.lat],
+          },
+          properties: { kind: "origin" },
+        });
+      }
+      if (routeResult.shelter) {
+        features.push({
+          type: "Feature",
+          geometry: {
+            type: "Point",
+            coordinates: [routeResult.shelter.lon, routeResult.shelter.lat],
+          },
+          properties: { kind: "dest", name: routeResult.shelter.name },
+        });
+      }
+    }
+    return { type: "FeatureCollection", features };
+  }, [routeResult]);
+
+  const requestRoute = (lat: number, lon: number) => {
+    setRouteBusy(true);
+    getAssamEvacRoute(lat, lon)
+      .then((res) => setRouteResult(res))
+      .catch((err: Error) =>
+        setRouteResult({
+          available: false,
+          label: "demo, not official evacuation guidance",
+          message: err.message,
+        })
+      )
+      .finally(() => setRouteBusy(false));
+  };
+
   useEffect(() => {
     if (!container.current) return;
     const map = new MapLibreMap({
@@ -374,6 +446,84 @@ export function AssamMap({
 
     map.on("load", () => {
       readyRef.current = true;
+      map.addSource("evac-shelters", {
+        type: "geojson",
+        data: sheltersGeoJson,
+      });
+      map.addLayer({
+        id: "evac-shelters-circle",
+        type: "circle",
+        source: "evac-shelters",
+        minzoom: 12,
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 4, 15, 6.5],
+          "circle-color": "#45d9b8",
+          "circle-stroke-color": "#06141a",
+          "circle-stroke-width": 1.6,
+        },
+      });
+      map.addLayer({
+        id: "evac-shelters-label",
+        type: "symbol",
+        source: "evac-shelters",
+        minzoom: 14.3,
+        layout: {
+          "text-field": ["get", "name"],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": 10,
+          "text-offset": [0, 1.1],
+          "text-anchor": "top",
+        },
+        paint: {
+          "text-color": "#9ef2de",
+          "text-halo-color": "#061219",
+          "text-halo-width": 1.5,
+        },
+      });
+
+      map.addSource("evac-route", {
+        type: "geojson",
+        data: routeGeoJson,
+      });
+      map.addLayer({
+        id: "evac-route-casing",
+        type: "line",
+        source: "evac-route",
+        filter: ["==", ["geometry-type"], "LineString"],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#04262b", "line-width": 8, "line-opacity": 0.9 },
+      });
+      map.addLayer({
+        id: "evac-route-line",
+        type: "line",
+        source: "evac-route",
+        filter: ["==", ["geometry-type"], "LineString"],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": "#49f5d4",
+          "line-width": 4.2,
+          "line-dasharray": [1.5, 1.2],
+        },
+      });
+      map.addLayer({
+        id: "evac-endpoints",
+        type: "circle",
+        source: "evac-route",
+        filter: ["==", ["geometry-type"], "Point"],
+        paint: {
+          "circle-radius": 8,
+          "circle-color": [
+            "match",
+            ["get", "kind"],
+            "origin",
+            "#ffde6b",
+            "#49f5d4",
+          ],
+          "circle-stroke-color": "#06121a",
+          "circle-stroke-width": 2.4,
+        },
+      });
+
       map.addSource("assam-stations", {
         type: "geojson",
         data: stationsGeoJson,
@@ -408,9 +558,18 @@ export function AssamMap({
         },
       });
 
-      map.on("click", "assam-stations-circle", (event: MapLayerMouseEvent) => {
-        const code = event.features?.[0]?.properties?.stationCode;
-        if (typeof code === "string") onSelect(code);
+      map.on("click", (event: MapLayerMouseEvent) => {
+        const stationHits = map.queryRenderedFeatures(event.point, {
+          layers: ["assam-stations-circle"],
+        });
+        if (stationHits.length > 0) {
+          const code = stationHits[0]?.properties?.stationCode;
+          if (typeof code === "string") onSelect(code);
+          return;
+        }
+        if (evacTapRef.current && map.getZoom() >= 10) {
+          requestRoute(event.lngLat.lat, event.lngLat.lng);
+        }
       });
       map.on("mouseenter", "assam-stations-circle", () => {
         map.getCanvas().style.cursor = "pointer";
@@ -505,6 +664,28 @@ export function AssamMap({
     const src = map.getSource("assam-stations") as GeoJSONSource | undefined;
     src?.setData(stationsGeoJson);
   }, [stationsGeoJson]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current) return;
+    const src = map.getSource("evac-shelters") as GeoJSONSource | undefined;
+    src?.setData(sheltersGeoJson);
+  }, [sheltersGeoJson]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current) return;
+    const src = map.getSource("evac-route") as GeoJSONSource | undefined;
+    src?.setData(routeGeoJson);
+  }, [routeGeoJson]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getAssamEvacShelters(focusCenter[1], focusCenter[0], controller.signal)
+      .then((res) => setShelters(res.shelters))
+      .catch(() => setShelters([]));
+    return () => controller.abort();
+  }, [focusCenter]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -656,12 +837,30 @@ export function AssamMap({
             {floodVisible ? "Flood RP100 on" : "Flood RP100 off"}
           </button>
         ) : null}
+        <button
+          className={evacTapMode ? "active roads-toggle" : "roads-toggle"}
+          onClick={() => setEvacTapMode((v) => !v)}
+          title="Tap any road on the map to route to a shelter avoiding mapped hazard cells"
+        >
+          {evacTapMode ? "Evac tap on" : "Evac tap off"}
+        </button>
+        <button
+          className="roads-toggle"
+          onClick={() => requestRoute(focusCenter[1], focusCenter[0])}
+          title="Demo route from current focus to nearest shelter"
+        >
+          Route demo
+        </button>
       </div>
       <div className="map-mapkey">
         <strong>MAP LAYERS</strong>
         <span>
           <i className="key-dot key-road" />
           OpenFreeMap roads &amp; 3D buildings
+        </span>
+        <span>
+          <i className="key-dot key-shelter" />
+          OSM shelters ({shelters.length} nearby)
         </span>
         {floodInfo?.available ? (
           <>
@@ -702,6 +901,37 @@ export function AssamMap({
         </small>
       </div>
       <span className="map-context-note">{boundaryMessage}</span>
+      {(routeBusy || routeResult) && (
+        <div className="evac-route-card" role="status">
+          <div className="evac-route-head">
+            <span className="evac-demo-badge">DEMO · NOT OFFICIAL EVACUATION GUIDANCE</span>
+            <button
+              className="evac-clear-btn"
+              onClick={() => setRouteResult(null)}
+              title="Clear route"
+            >
+              ✕
+            </button>
+          </div>
+          {routeBusy ? (
+            <p>Routing via OpenStreetMap roads avoiding mapped RP100 hazard…</p>
+          ) : routeResult?.available && routeResult.shelter ? (
+            <>
+              <strong>
+                {routeResult.shelter.name} ({routeResult.shelter.category})
+              </strong>
+              <span>
+                {routeResult.distance_m} m road path ·{" "}
+                {routeResult.avoids_all_mapped_hazard
+                  ? "Avoids all mapped RP100 hazard cells"
+                  : `Escapes mapped hazard (${routeResult.hazard_edges_crossed} wet segment(s))`}
+              </span>
+            </>
+          ) : (
+            <p>{routeResult?.message ?? "No evacuation route found for that point."}</p>
+          )}
+        </div>
+      )}
       <div className="map-attribution-link">
         <a
           href="https://www.esri.com/en-us/legal/terms/full-master-agreement"
