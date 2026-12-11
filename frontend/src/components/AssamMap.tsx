@@ -28,7 +28,6 @@ const BASE_STYLE: StyleSpecification = {
   version: 8,
   name: "safEvac-assam-dual",
   glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
-  sprite: "https://tiles.openfreemap.org/sprites/ofm_f384/ofm",
   sources: {
     "esri-satellite": {
       type: "raster",
@@ -449,7 +448,7 @@ export function AssamMap({
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(container.current);
 
-    map.on("load", () => {
+    map.once("style.load", () => {
       readyRef.current = true;
       map.addSource("evac-shelters", {
         type: "geojson",

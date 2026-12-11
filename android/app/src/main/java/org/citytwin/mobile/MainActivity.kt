@@ -2,6 +2,7 @@ package org.citytwin.mobile
 
 import android.os.Bundle
 import android.graphics.Color as AndroidColor
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -52,11 +53,19 @@ private fun WebDashboard() {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { viewContext ->
+                    WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
                     WebView(viewContext).apply {
+                        layoutParams = android.view.ViewGroup.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                        )
                         setBackgroundColor(AndroidColor.rgb(8, 14, 19))
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.loadsImagesAutomatically = true
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        webChromeClient = WebChromeClient()
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                                 loadError = null

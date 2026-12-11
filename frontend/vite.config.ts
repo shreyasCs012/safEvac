@@ -19,6 +19,9 @@ export default defineConfig({
   define: {
     CESIUM_BASE_URL: JSON.stringify("/cesium")
   },
+  optimizeDeps: {
+    exclude: ["maplibre-gl"]
+  },
   server: {
     port: 5175,
     strictPort: true,
