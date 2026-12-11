@@ -84,8 +84,15 @@ export type AssamScenario = {
   label?: string; threshold_caveat?: string; threshold_reference_date?: string;
 };
 
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+
+export function apiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${API_BASE}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
 async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(url, { signal });
+  const response = await fetch(apiUrl(url), { signal });
   if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
   return response.json() as Promise<T>;
 }
@@ -156,12 +163,12 @@ export const getAssamModelInfo = (signal?: AbortSignal) => getJson<AssamModelInf
 export const getAssamFeatureInventory = (signal?: AbortSignal) => getJson<AssamFeatureInventory>("/api/assam/models/features", signal);
 export const getAssamScenarioExample = (name: "normal" | "emergency", signal?: AbortSignal) => getJson<AssamScenario>(`/api/assam/scenarios/examples/${name}`, signal);
 export async function validateAssamScenario(content: string): Promise<AssamScenario> {
-  const response = await fetch("/api/assam/scenarios/validate", { method: "POST", headers: { "Content-Type": "text/csv" }, body: content });
+  const response = await fetch(apiUrl("/api/assam/scenarios/validate"), { method: "POST", headers: { "Content-Type": "text/csv" }, body: content });
   if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
   return response.json() as Promise<AssamScenario>;
 }
 export async function downloadAssamScenarioTemplate() {
-  const response = await fetch("/api/assam/scenarios/template");
+  const response = await fetch(apiUrl("/api/assam/scenarios/template"));
   if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
@@ -169,7 +176,7 @@ export async function downloadAssamScenarioTemplate() {
   URL.revokeObjectURL(url);
 }
 export async function downloadAssamScenarioExample(name: "normal" | "emergency") {
-  const response = await fetch(`/api/assam/scenarios/examples/${name}.csv`);
+  const response = await fetch(apiUrl(`/api/assam/scenarios/examples/${name}.csv`));
   if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);

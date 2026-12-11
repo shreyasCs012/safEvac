@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Map as MapLibreMap, type GeoJSONSource, type MapLayerMouseEvent, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
+  apiUrl,
   getAssamEvacRoute,
   getAssamEvacShelters,
   getAssamFloodHazard,
@@ -682,7 +683,7 @@ export function AssamMap({
           if (!info.available || !info.tile_url || !info.bounds) return;
           map.addSource("glofas-rp100", {
             type: "raster",
-            tiles: [info.tile_url],
+            tiles: [apiUrl(info.tile_url)],
             tileSize: 256,
             bounds: info.bounds,
             minzoom: 5,
@@ -708,7 +709,7 @@ export function AssamMap({
           });
         });
 
-      fetch("/api/assam/boundaries")
+      fetch(apiUrl("/api/assam/boundaries"))
         .then(async (res) => {
           if (!res.ok) throw new Error("unavailable");
           return res.json();
