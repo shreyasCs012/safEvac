@@ -255,9 +255,9 @@ export function AssamTwin() {
         onClick={() => setTab("Overview")}
         title="safEvac Assam Flood Research — click for Overview & API status"
       >
-        <span className="banner-word">SAFEVAC</span>
+        <span className="banner-word">safEvac</span>
         <SafevacShieldIcon />
-        <span className="banner-word">ASSAM</span>
+        <span className="banner-word banner-sub">Assam</span>
         <span
           className={`banner-led ${apiState === "ready" && databaseState === "connected" ? "ok" : "warn"}`}
           title={`API ${apiState} · DB ${databaseState}`}
