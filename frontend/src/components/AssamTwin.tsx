@@ -22,6 +22,7 @@ import {
   getAssamScenarioExample,
   getAssamStationPerformance,
   getAssamStations,
+  getIndiaDangerZones,
   validateAssamScenario,
   type AssamBacktest,
   type AssamFeatureInventory,
@@ -29,6 +30,7 @@ import {
   type AssamObservation,
   type AssamScenario,
   type AssamStation,
+  type IndiaDangerZone,
   type StationPerformance,
 } from "../api/assam";
 import { fetchHealth } from "../api/health";
@@ -78,6 +80,8 @@ export function AssamTwin() {
   const [tab, setTab] = useState<Tab>("Map");
   const [mapView, setMapView] = useState<MapViewMode>("top");
   const [stations, setStations] = useState<AssamStation[]>([]);
+  const [zones, setZones] = useState<IndiaDangerZone[]>([]);
+  const [selectedZoneId, setSelectedZoneId] = useState("assam-guwahati");
   const [selectedCode, setSelectedCode] = useState("");
   const [history, setHistory] = useState<AssamObservation[]>([]);
   const [modelInfo, setModelInfo] = useState<AssamModelInfo | null>(null);
@@ -111,15 +115,31 @@ export function AssamTwin() {
       ? "warning"
       : "normal";
 
-  const onSelect = useCallback((code: string) => setSelectedCode(code), []);
+  const onSelect = useCallback((code: string) => {
+    setSelectedCode(code);
+    const matchingZone = zones.find((z) => z.station_code === code);
+    if (matchingZone) setSelectedZoneId(matchingZone.id);
+    else setSelectedZoneId("");
+  }, [zones]);
+
+  const onSelectZone = useCallback((zoneId: string) => {
+    setSelectedZoneId(zoneId);
+    const z = zones.find((item) => item.id === zoneId);
+    if (z?.station_code) setSelectedCode(z.station_code);
+  }, [zones]);
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([getAssamStations(controller.signal), getAssamModelInfo(controller.signal)])
-      .then(([stationResponse, models]) => {
+    Promise.all([
+      getAssamStations(controller.signal),
+      getAssamModelInfo(controller.signal),
+      getIndiaDangerZones(controller.signal),
+    ])
+      .then(([stationResponse, models, zoneResponse]) => {
         setStations(stationResponse.stations);
         setSelectedCode((current) => current || stationResponse.stations[0]?.station_code || "");
         setModelInfo(models);
+        setZones(zoneResponse.zones);
         setApiState("ready");
       })
       .catch(() => setApiState("offline"));
@@ -235,8 +255,9 @@ export function AssamTwin() {
     if (tab !== "Map") setTab("Map");
   };
 
+  const activeZone = zones.find((z) => z.id === selectedZoneId) ?? null;
   const drawerOpen = tab !== "Map";
-  const tickerText = `SAFEVAC ASSAM FLOOD RESEARCH · API: ${apiState.toUpperCase()} · DB: ${databaseState.replace("_", " ").toUpperCase()} · STATION: ${selected?.station_name?.toUpperCase() ?? "NONE"} (${observedState.toUpperCase()}) · NO LIVE GAUGE FEED (RETROSPECTIVE ONLY) · EVACUATION ROUTES ARE DEMO, NOT OFFICIAL GUIDANCE ·`;
+  const tickerText = `SAFEVAC INDIA FLOOD RESEARCH · API: ${apiState.toUpperCase()} · DB: ${databaseState.replace("_", " ").toUpperCase()} · ZONE: ${activeZone ? `${activeZone.state.toUpperCase()} — ${activeZone.name.toUpperCase()}` : selected?.station_name?.toUpperCase() ?? "INDIA"} · JRC CEMS-GLOFAS RP100 · NO LIVE GAUGE FEED · EVACUATION ROUTES ARE DEMO, NOT OFFICIAL GUIDANCE ·`;
 
   return (
     <main className="safevac-frame">
@@ -257,7 +278,7 @@ export function AssamTwin() {
       >
         <span className="banner-word">safEvac</span>
         <SafevacShieldIcon />
-        <span className="banner-word banner-sub">Assam</span>
+        <span className="banner-word banner-sub">{activeZone ? activeZone.state : "India"}</span>
         <span
           className={`banner-led ${apiState === "ready" && databaseState === "connected" ? "ok" : "warn"}`}
           title={`API ${apiState} · DB ${databaseState}`}
@@ -330,6 +351,9 @@ export function AssamTwin() {
             selectedCode={selectedCode}
             observedState={observedState}
             onSelect={onSelect}
+            zones={zones}
+            selectedZoneId={selectedZoneId}
+            onSelectZone={onSelectZone}
             externalView={mapView}
             onViewChange={setMapView}
           />

@@ -59,7 +59,14 @@ def create_app(
     app.include_router(create_simulation_router())
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[resolved_settings.frontend_origin],
+        allow_origins=[
+            resolved_settings.frontend_origin,
+            "http://127.0.0.1:5175",
+            "http://localhost:5175",
+            "http://127.0.0.1:8501",
+            "http://localhost:8501",
+            "null",
+        ],
         allow_credentials=True,
         allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Content-Type", "Authorization"],

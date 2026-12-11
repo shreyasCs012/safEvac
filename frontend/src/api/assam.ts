@@ -131,7 +131,20 @@ export type EvacuationRouteResult = {
   attribution?: string;
 };
 
+export type IndiaDangerZone = {
+  id: string;
+  name: string;
+  state: string;
+  basin: string;
+  lat: number;
+  lon: number;
+  has_local_gauge_archive: boolean;
+  station_code: string | null;
+  rp100_hazard_level: number | null;
+};
+
 export const getAssamStations = (signal?: AbortSignal) => getJson<{ stations: AssamStation[]; count: number; coordinate_reference: string }>("/api/assam/stations", signal);
+export const getIndiaDangerZones = (signal?: AbortSignal) => getJson<{ zones: IndiaDangerZone[]; count: number; note: string }>("/api/assam/danger-zones", signal);
 export const getAssamFloodHazard = (signal?: AbortSignal) => getJson<FloodHazardInfo>("/api/assam/flood-hazard", signal);
 export const getAssamEvacShelters = (lat: number, lon: number, signal?: AbortSignal) => getJson<{ shelters: EvacuationShelter[]; count: number; label: string; attribution: string }>(`/api/assam/evacuation/shelters?lat=${lat}&lon=${lon}&limit=80`, signal);
 export const getAssamEvacRoute = (lat: number, lon: number, signal?: AbortSignal) => getJson<EvacuationRouteResult>(`/api/assam/evacuation/route?lat=${lat}&lon=${lon}`, signal);

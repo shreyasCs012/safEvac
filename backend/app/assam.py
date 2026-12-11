@@ -514,4 +514,30 @@ def create_assam_router(
     ) -> dict[str, Any]:
         return evac_router.route_to_shelter(lat, lon)
 
+    @router.get("/danger-zones")
+    def get_india_danger_zones() -> dict[str, Any]:
+        zones = [
+            {"id": "assam-guwahati", "name": "Guwahati (Brahmaputra)", "state": "Assam", "basin": "Brahmaputra", "lat": 26.1903, "lon": 91.7450, "has_local_gauge_archive": True, "station_code": "001-MBDGHY"},
+            {"id": "assam-dibrugarh", "name": "Dibrugarh (Upper Brahmaputra)", "state": "Assam", "basin": "Brahmaputra", "lat": 27.4886, "lon": 94.9097, "has_local_gauge_archive": True, "station_code": "010-UBDDIB"},
+            {"id": "assam-dhubri", "name": "Dhubri (Lower Brahmaputra)", "state": "Assam", "basin": "Brahmaputra", "lat": 26.0100, "lon": 89.9900, "has_local_gauge_archive": True, "station_code": "005-LBDJPG"},
+            {"id": "bihar-patna", "name": "Patna (Ganga–Gandak)", "state": "Bihar", "basin": "Ganga", "lat": 25.6200, "lon": 85.1400, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "bihar-supaul", "name": "Supaul (Kosi Embankment)", "state": "Bihar", "basin": "Kosi", "lat": 26.1260, "lon": 86.6050, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "kerala-chalakudy", "name": "Chalakudy (Chalakudy River)", "state": "Kerala", "basin": "Chalakudy", "lat": 10.3070, "lon": 76.3340, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "kerala-aluva", "name": "Aluva / Kochi (Periyar)", "state": "Kerala", "basin": "Periyar", "lat": 10.1076, "lon": 76.3516, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "delhi-yamuna", "name": "Delhi (Yamuna Floodplain)", "state": "Delhi", "basin": "Yamuna", "lat": 28.6626, "lon": 77.2489, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "maharashtra-mumbai", "name": "Mumbai (Mithi / Konkan)", "state": "Maharashtra", "basin": "Mithi", "lat": 19.0760, "lon": 72.8777, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "wb-kolkata", "name": "Kolkata (Hooghly Delta)", "state": "West Bengal", "basin": "Hooghly", "lat": 22.5726, "lon": 88.3639, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "odisha-cuttack", "name": "Cuttack (Mahanadi Delta)", "state": "Odisha", "basin": "Mahanadi", "lat": 20.4625, "lon": 85.8830, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "tn-chennai", "name": "Chennai (Adyar–Cooum)", "state": "Tamil Nadu", "basin": "Adyar", "lat": 13.0827, "lon": 80.2707, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "uk-haridwar", "name": "Haridwar (Upper Ganga)", "state": "Uttarakhand", "basin": "Ganga", "lat": 29.9457, "lon": 78.1642, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "gujarat-surat", "name": "Surat (Tapi Basin)", "state": "Gujarat", "basin": "Tapi", "lat": 21.1702, "lon": 72.8311, "has_local_gauge_archive": False, "station_code": None},
+        ]
+        for z in zones:
+            z["rp100_hazard_level"] = hazard_repo.hazard_level_at(z["lat"], z["lon"])
+        return {
+            "zones": zones,
+            "count": len(zones),
+            "note": "JRC CEMS-GloFAS RP100 flood hazard and OpenStreetMap shelter routing cover all zones; historical river-gauge CSV records exist only for Assam stations.",
+        }
+
     return router

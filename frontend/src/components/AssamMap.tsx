@@ -9,6 +9,7 @@ import {
   type EvacuationRouteResult,
   type EvacuationShelter,
   type FloodHazardInfo,
+  type IndiaDangerZone,
 } from "../api/assam";
 
 export type MapViewMode = "top" | "tilt3d" | "corridor" | "world";
@@ -18,6 +19,9 @@ type Props = {
   selectedCode: string;
   observedState: "normal" | "warning" | "danger" | "unknown";
   onSelect: (code: string) => void;
+  zones?: IndiaDangerZone[];
+  selectedZoneId?: string;
+  onSelectZone?: (zoneId: string) => void;
   externalView?: MapViewMode;
   onViewChange?: (view: MapViewMode) => void;
 };
@@ -301,6 +305,9 @@ export function AssamMap({
   selectedCode,
   observedState,
   onSelect,
+  zones = [],
+  selectedZoneId = "",
+  onSelectZone,
   externalView,
   onViewChange,
 }: Props) {
@@ -332,12 +339,42 @@ export function AssamMap({
     [stations, selectedCode]
   );
 
+  const activeZone = useMemo(
+    () => zones.find((z) => z.id === selectedZoneId) ?? null,
+    [zones, selectedZoneId]
+  );
+
   const focusCenter = useMemo<[number, number]>(
     () =>
-      selectedStation
+      activeZone
+        ? [activeZone.lon, activeZone.lat]
+        : selectedStation
         ? [selectedStation.longitude!, selectedStation.latitude!]
         : GUWAHATI_CENTER,
-    [selectedStation]
+    [activeZone, selectedStation]
+  );
+
+  const zonesGeoJson = useMemo<GeoJSON.FeatureCollection>(
+    () => ({
+      type: "FeatureCollection",
+      features: zones.map((z) => ({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [z.lon, z.lat] },
+        properties: {
+          id: z.id,
+          name: z.name,
+          state: z.state,
+          selected: z.id === selectedZoneId ? 1 : 0,
+          color:
+            z.rp100_hazard_level === 2
+              ? "#ff453a"
+              : z.rp100_hazard_level === 1
+              ? "#ff9f0a"
+              : "#30d158",
+        },
+      })),
+    }),
+    [zones, selectedZoneId]
   );
 
   const stationsGeoJson = useMemo<GeoJSON.FeatureCollection>(
@@ -528,6 +565,41 @@ export function AssamMap({
         },
       });
 
+      map.addSource("india-zones", {
+        type: "geojson",
+        data: zonesGeoJson,
+      });
+      map.addLayer({
+        id: "india-zones-circle",
+        type: "circle",
+        source: "india-zones",
+        maxzoom: 12,
+        paint: {
+          "circle-radius": ["case", ["==", ["get", "selected"], 1], 9, 6.5],
+          "circle-color": ["get", "color"],
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2,
+        },
+      });
+      map.addLayer({
+        id: "india-zones-label",
+        type: "symbol",
+        source: "india-zones",
+        maxzoom: 12,
+        layout: {
+          "text-field": ["get", "name"],
+          "text-font": ["Noto Sans Bold"],
+          "text-size": 11,
+          "text-offset": [0, -1.2],
+          "text-anchor": "bottom",
+        },
+        paint: {
+          "text-color": "#ffffff",
+          "text-halo-color": "#08121a",
+          "text-halo-width": 1.6,
+        },
+      });
+
       map.addSource("assam-stations", {
         type: "geojson",
         data: stationsGeoJson,
@@ -563,6 +635,16 @@ export function AssamMap({
       });
 
       map.on("click", (event: MapLayerMouseEvent) => {
+        const zoneHits = map.queryRenderedFeatures(event.point, {
+          layers: ["india-zones-circle"],
+        });
+        if (zoneHits.length > 0 && onSelectZone) {
+          const zid = zoneHits[0]?.properties?.id;
+          if (typeof zid === "string") {
+            onSelectZone(zid);
+            return;
+          }
+        }
         const stationHits = map.queryRenderedFeatures(event.point, {
           layers: ["assam-stations-circle"],
         });
@@ -666,6 +748,13 @@ export function AssamMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current) return;
+    const src = map.getSource("india-zones") as GeoJSONSource | undefined;
+    src?.setData(zonesGeoJson);
+  }, [zonesGeoJson]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current) return;
     const src = map.getSource("assam-stations") as GeoJSONSource | undefined;
     src?.setData(stationsGeoJson);
   }, [stationsGeoJson]);
@@ -753,8 +842,8 @@ export function AssamMap({
       });
     } else if (next === "corridor") {
       map.flyTo({
-        center: [92.5, 26.2],
-        zoom: 6.7,
+        center: [82.0, 22.2],
+        zoom: 4.35,
         pitch: 0,
         bearing: 0,
         duration: 1100,
@@ -778,20 +867,23 @@ export function AssamMap({
   }, [externalView]);
 
   useEffect(() => {
-    if (!selectedStation) return;
     const map = mapRef.current;
     if (!map || !readyRef.current) return;
-    if (view === "top" || view === "tilt3d") {
-      map.easeTo({
-        center: [selectedStation.longitude!, selectedStation.latitude!],
-        zoom: view === "tilt3d" ? 15.6 : 14.8,
-        pitch: view === "tilt3d" ? 58 : 0,
-        bearing: view === "tilt3d" ? -26 : 0,
-        duration: 950,
-      });
+    setRouteResult(null);
+    const nextMode = view === "tilt3d" ? "tilt3d" : "top";
+    if (view !== "top" && view !== "tilt3d") {
+      setView("top");
+      onViewChange?.("top");
     }
+    map.easeTo({
+      center: focusCenter,
+      zoom: nextMode === "tilt3d" ? 15.6 : 14.2,
+      pitch: nextMode === "tilt3d" ? 58 : 0,
+      bearing: nextMode === "tilt3d" ? -26 : 0,
+      duration: 950,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCode]);
+  }, [selectedCode, selectedZoneId]);
 
   return (
     <section
@@ -800,6 +892,20 @@ export function AssamMap({
     >
       <div className="cesium-map" ref={container} />
       <div className="map-view-controls" aria-label="Map viewpoints">
+        {zones.length > 0 && onSelectZone ? (
+          <select
+            className="zone-select-pill"
+            aria-label="India flood danger zone"
+            value={selectedZoneId}
+            onChange={(e) => onSelectZone(e.target.value)}
+          >
+            {zones.map((z) => (
+              <option key={z.id} value={z.id}>
+                {z.state} · {z.name}
+              </option>
+            ))}
+          </select>
+        ) : null}
         <button
           className={view === "top" ? "active" : ""}
           onClick={() => applyView("top")}
@@ -817,9 +923,9 @@ export function AssamMap({
         <button
           className={view === "corridor" ? "active" : ""}
           onClick={() => applyView("corridor")}
-          title="Zoom to Assam station corridor"
+          title="View all India flood danger zones"
         >
-          ◈ Assam
+          ◈ India
         </button>
         <button
           className={view === "world" ? "active" : ""}
