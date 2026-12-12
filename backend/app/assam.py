@@ -16,6 +16,7 @@ from fastapi import APIRouter, Body, HTTPException, Query, Response
 
 from app.evacuation import EvacuationRouter
 from app.flood_hazard import FloodHazardRepository
+from app.weather import LiveWeatherService
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 REGISTRY_PATH = PROJECT_ROOT / "backend/ml/experiments/assam_river_stage/station_geography.csv"
@@ -529,6 +530,16 @@ def create_assam_router(
         max_routes: int = Query(default=3, ge=1, le=5),
     ) -> dict[str, Any]:
         return evac_router.route_to_shelter(lat, lon, max_routes=max_routes)
+
+    weather_service = LiveWeatherService(hazard_repo=hazard_repo)
+
+    @router.get("/weather")
+    def get_live_weather_advisory(
+        lat: float = Query(..., ge=-85.0, le=85.0),
+        lon: float = Query(..., ge=-180.0, le=180.0),
+        simulate_storm: bool = Query(default=False),
+    ) -> dict[str, Any]:
+        return weather_service.get_weather_advisory(lat, lon, simulate_storm=simulate_storm)
 
     @router.get("/danger-zones")
     def get_india_danger_zones() -> dict[str, Any]:

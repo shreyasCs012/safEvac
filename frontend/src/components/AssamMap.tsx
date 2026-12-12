@@ -12,9 +12,23 @@ import {
   type EvacuationShelter,
   type FloodHazardInfo,
   type IndiaDangerZone,
+  type LiveWeatherAdvisory,
 } from "../api/assam";
 
 export type MapViewMode = "top" | "tilt3d" | "corridor" | "world";
+
+export type DeviceLocationPoint = {
+  lat: number;
+  lon: number;
+  accuracy?: number;
+};
+
+export type GuidedRouteRequest = {
+  lat: number;
+  lon: number;
+  nonce: number;
+  originLabel?: string;
+};
 
 type Props = {
   stations: AssamStation[];
@@ -29,6 +43,14 @@ type Props = {
   alertActive?: boolean;
   alertReason?: string;
   onToggleAlert?: () => void;
+  deviceLocation?: DeviceLocationPoint | null;
+  locating?: boolean;
+  onLocateMe?: () => void;
+  weather?: LiveWeatherAdvisory | null;
+  onOpenWeatherAlert?: () => void;
+  stormDrill?: boolean;
+  onToggleStormDrill?: () => void;
+  guidedRouteRequest?: GuidedRouteRequest | null;
 };
 
 const GUWAHATI_CENTER: [number, number] = [91.745, 26.1903];
@@ -318,6 +340,14 @@ export function AssamMap({
   alertActive = false,
   alertReason = "",
   onToggleAlert,
+  deviceLocation = null,
+  locating = false,
+  onLocateMe,
+  weather = null,
+  onOpenWeatherAlert,
+  stormDrill = false,
+  onToggleStormDrill,
+  guidedRouteRequest = null,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -332,12 +362,14 @@ export function AssamMap({
   const [floodInfo, setFloodInfo] = useState<FloodHazardInfo | null>(null);
   const [shelters, setShelters] = useState<EvacuationShelter[]>([]);
   const [routeResult, setRouteResult] = useState<EvacuationRouteResult | null>(null);
+  const [routeOriginLabel, setRouteOriginLabel] = useState("Red zone");
   const [selectedAltIndex, setSelectedAltIndex] = useState(0);
   const [routeBusy, setRouteBusy] = useState(false);
   const [view, setView] = useState<MapViewMode>(externalView ?? "top");
   const evacTapRef = useRef(evacTapMode);
   evacTapRef.current = evacTapMode;
   const lastAlertRouteKeyRef = useRef("");
+  const lastGuidedNonceRef = useRef(0);
   const [boundaryMessage, setBoundaryMessage] = useState(
     "Checking local Assam administrative context…"
   );
@@ -513,9 +545,29 @@ export function AssamMap({
     return { type: "FeatureCollection", features };
   }, [routeResult, alternatives, activeAltIndex, activeAlt]);
 
-  const requestRoute = (lat: number, lon: number) => {
+  const userLocationGeoJson = useMemo<GeoJSON.FeatureCollection>(
+    () => ({
+      type: "FeatureCollection",
+      features: deviceLocation
+        ? [
+            {
+              type: "Feature",
+              geometry: {
+                type: "Point",
+                coordinates: [deviceLocation.lon, deviceLocation.lat],
+              },
+              properties: { label: "You are here" },
+            },
+          ]
+        : [],
+    }),
+    [deviceLocation]
+  );
+
+  const requestRoute = (lat: number, lon: number, originLabel = "Red zone") => {
     setRouteBusy(true);
     setSelectedAltIndex(0);
+    setRouteOriginLabel(originLabel);
     getAssamEvacRoute(lat, lon)
       .then((res) => setRouteResult(res))
       .catch((err: Error) =>
@@ -725,6 +777,49 @@ export function AssamMap({
         },
       });
 
+      map.addSource("user-location", {
+        type: "geojson",
+        data: userLocationGeoJson,
+      });
+      map.addLayer({
+        id: "user-location-halo",
+        type: "circle",
+        source: "user-location",
+        paint: {
+          "circle-radius": 20,
+          "circle-color": "#007aff",
+          "circle-opacity": 0.24,
+        },
+      });
+      map.addLayer({
+        id: "user-location-dot",
+        type: "circle",
+        source: "user-location",
+        paint: {
+          "circle-radius": 8,
+          "circle-color": "#007aff",
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2.8,
+        },
+      });
+      map.addLayer({
+        id: "user-location-label",
+        type: "symbol",
+        source: "user-location",
+        layout: {
+          "text-field": ["get", "label"],
+          "text-font": ["Noto Sans Bold"],
+          "text-size": 11,
+          "text-offset": [0, -1.6],
+          "text-anchor": "bottom",
+        },
+        paint: {
+          "text-color": "#ffffff",
+          "text-halo-color": "#003c80",
+          "text-halo-width": 1.8,
+        },
+      });
+
       map.on("click", (event: MapLayerMouseEvent) => {
         const zoneHits = map.queryRenderedFeatures(event.point, {
           layers: ["india-zones-circle"],
@@ -745,7 +840,7 @@ export function AssamMap({
           return;
         }
         if (evacTapRef.current && map.getZoom() >= 10) {
-          requestRoute(event.lngLat.lat, event.lngLat.lng);
+          requestRoute(event.lngLat.lat, event.lngLat.lng, "Tapped point");
         }
       });
       map.on("mouseenter", "assam-stations-circle", () => {
@@ -864,6 +959,36 @@ export function AssamMap({
     const src = map.getSource("evac-route") as GeoJSONSource | undefined;
     src?.setData(routeGeoJson);
   }, [routeGeoJson, mapReady]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current) return;
+    const src = map.getSource("user-location") as GeoJSONSource | undefined;
+    src?.setData(userLocationGeoJson);
+  }, [userLocationGeoJson, mapReady]);
+
+  useEffect(() => {
+    if (!guidedRouteRequest || guidedRouteRequest.nonce === lastGuidedNonceRef.current) return;
+    lastGuidedNonceRef.current = guidedRouteRequest.nonce;
+    const map = mapRef.current;
+    const targetLon = guidedRouteRequest.lon;
+    const targetLat = guidedRouteRequest.lat;
+    if (map && readyRef.current) {
+      map.easeTo({
+        center: [targetLon, targetLat],
+        zoom: Math.max(map.getZoom(), 14.6),
+        pitch: view === "tilt3d" ? 58 : 0,
+        duration: 900,
+      });
+    }
+    const controller = new AbortController();
+    getAssamEvacShelters(targetLat, targetLon, controller.signal)
+      .then((res) => setShelters(res.shelters))
+      .catch(() => {});
+    requestRoute(targetLat, targetLon, guidedRouteRequest.originLabel ?? "Your device location");
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guidedRouteRequest, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1095,11 +1220,45 @@ export function AssamMap({
         >
           Route demo
         </button>
+        {onLocateMe ? (
+          <button
+            className={deviceLocation ? "locate-btn-active" : "roads-toggle"}
+            onClick={onLocateMe}
+            disabled={locating}
+            title="Detect this device's live location and route to the nearest optimised shelter"
+          >
+            {locating ? "Locating…" : deviceLocation ? "◎ My location" : "◎ Locate & route"}
+          </button>
+        ) : null}
+        {onOpenWeatherAlert ? (
+          <button
+            className={
+              weather?.alert_recommended || stormDrill
+                ? "weather-pill-alert"
+                : "weather-pill-btn"
+            }
+            onClick={onOpenWeatherAlert}
+            title="Live weather broadcast & flood alert guidelines"
+          >
+            {weather?.available && weather.current && weather.forecast
+              ? `${weather.simulated_storm ? "⛈ Drill" : weather.alert_recommended ? "⛈ Alert" : "☀ Live"} ${weather.current.temperature_c}°C · ${weather.forecast.next_24h_rain_mm}mm/24h`
+              : "☀ Live weather"}
+          </button>
+        ) : null}
+        {onToggleStormDrill ? (
+          <button
+            className={stormDrill ? "alert-btn-active" : "roads-toggle"}
+            onClick={onToggleStormDrill}
+            title="Simulate an incoming flood storm broadcast and open safety guidelines"
+          >
+            {stormDrill ? "● Storm drill ON" : "Storm alert"}
+          </button>
+        ) : null}
         {onToggleAlert ? (
           <button
             className={alertActive ? "alert-btn-active" : "roads-toggle"}
             onClick={onToggleAlert}
-            title="Simulate alert mode — automatically displays green evacuation routes to relatively safer spaces"
+            title="Toggle alert mode — automatically displays green evacuation routes to relatively safer spaces"
           >
             {alertActive ? "● Alert ON" : "Test alert"}
           </button>
@@ -1185,7 +1344,7 @@ export function AssamMap({
           ) : activeAlt ? (
             <>
               <strong>
-                Red zone → {activeAlt.shelter.name} ({activeAlt.shelter.category})
+                {routeOriginLabel} → {activeAlt.shelter.name} ({activeAlt.shelter.category})
               </strong>
               <span>
                 ~{activeAlt.estimated_time_min} min ({activeAlt.distance_m} m) ·{" "}

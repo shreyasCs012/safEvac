@@ -1,13 +1,17 @@
 package org.citytwin.mobile
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.graphics.Color as AndroidColor
+import android.webkit.GeolocationPermissions
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,11 +55,24 @@ private fun WebDashboard() {
     var loadError by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
     var pendingFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    var pendingGeoCallback by remember { mutableStateOf<Pair<String, GeolocationPermissions.Callback>?>(null) }
+    val context = LocalContext.current
     val webUrl = BuildConfig.WEB_FRONTEND_URL
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         pendingFileCallback?.onReceiveValue(if (uri != null) arrayOf(uri) else emptyArray())
         pendingFileCallback = null
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        pendingGeoCallback?.let { (origin, callback) ->
+            callback.invoke(origin, granted, false)
+        }
+        pendingGeoCallback = null
     }
 
     BackHandler(enabled = canGoBack) {
@@ -89,10 +106,35 @@ private fun WebDashboard() {
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
                         settings.allowFileAccess = true
+                        settings.setGeolocationEnabled(true)
                         if (BuildConfig.DEBUG) {
                             settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                         }
                         webChromeClient = object : WebChromeClient() {
+                            override fun onGeolocationPermissionsShowPrompt(
+                                origin: String?,
+                                callback: GeolocationPermissions.Callback?
+                            ) {
+                                if (origin == null || callback == null) return
+                                val hasFine = ContextCompat.checkSelfPermission(
+                                    context, Manifest.permission.ACCESS_FINE_LOCATION
+                                ) == PackageManager.PERMISSION_GRANTED
+                                val hasCoarse = ContextCompat.checkSelfPermission(
+                                    context, Manifest.permission.ACCESS_COARSE_LOCATION
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (hasFine || hasCoarse) {
+                                    callback.invoke(origin, true, false)
+                                } else {
+                                    pendingGeoCallback = origin to callback
+                                    locationPermissionLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                        )
+                                    )
+                                }
+                            }
+
                             override fun onShowFileChooser(
                                 view: WebView?,
                                 filePathCallback: ValueCallback<Array<Uri>>?,

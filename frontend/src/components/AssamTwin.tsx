@@ -23,6 +23,7 @@ import {
   getAssamStationPerformance,
   getAssamStations,
   getIndiaDangerZones,
+  getLiveWeather,
   validateAssamScenario,
   type AssamBacktest,
   type AssamFeatureInventory,
@@ -31,10 +32,16 @@ import {
   type AssamScenario,
   type AssamStation,
   type IndiaDangerZone,
+  type LiveWeatherAdvisory,
   type StationPerformance,
 } from "../api/assam";
 import { fetchHealth } from "../api/health";
-import { AssamMap, type MapViewMode } from "./AssamMap";
+import {
+  AssamMap,
+  type DeviceLocationPoint,
+  type GuidedRouteRequest,
+  type MapViewMode,
+} from "./AssamMap";
 import {
   BeaconPixelIcon,
   GaugePixelIcon,
@@ -104,6 +111,14 @@ export function AssamTwin() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [manualAlert, setManualAlert] = useState<boolean | null>(null);
+  const [deviceLocation, setDeviceLocation] = useState<DeviceLocationPoint | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationNotice, setLocationNotice] = useState("");
+  const [weather, setWeather] = useState<LiveWeatherAdvisory | null>(null);
+  const [stormDrill, setStormDrill] = useState(false);
+  const [guidelinesModalOpen, setGuidelinesModalOpen] = useState(false);
+  const [guidelinesChecked, setGuidelinesChecked] = useState(true);
+  const [guidedRouteRequest, setGuidedRouteRequest] = useState<GuidedRouteRequest | null>(null);
 
   const selected = stations.find((station) => station.station_code === selectedCode) ?? null;
   const latest = history.at(-1) ?? null;
@@ -257,16 +272,119 @@ export function AssamTwin() {
   };
 
   const activeZone = zones.find((z) => z.id === selectedZoneId) ?? null;
+  const activeFocusLat =
+    deviceLocation?.lat ?? activeZone?.lat ?? selected?.latitude ?? 26.1903;
+  const activeFocusLon =
+    deviceLocation?.lon ?? activeZone?.lon ?? selected?.longitude ?? 91.745;
+
+  const triggerGuidedRoute = useCallback(
+    (lat: number, lon: number, originLabel: string) => {
+      setTab("Map");
+      setGuidedRouteRequest({
+        lat,
+        lon,
+        nonce: Date.now(),
+        originLabel,
+      });
+    },
+    []
+  );
+
+  const detectDeviceLocation = useCallback(
+    (autoRouteAfter = true) => {
+      if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+        setLocationNotice("Geolocation not supported on this device — routing from selected flood zone.");
+        if (autoRouteAfter) {
+          const fallbackLat = activeZone?.lat ?? selected?.latitude ?? 26.1903;
+          const fallbackLon = activeZone?.lon ?? selected?.longitude ?? 91.745;
+          triggerGuidedRoute(fallbackLat, fallbackLon, activeZone ? activeZone.name : "Selected zone");
+        }
+        return;
+      }
+      setLocating(true);
+      setLocationNotice("");
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const pt: DeviceLocationPoint = {
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude,
+            accuracy: Math.round(pos.coords.accuracy),
+          };
+          setDeviceLocation(pt);
+          setLocating(false);
+          setLocationNotice(`Device GPS locked (±${pt.accuracy ?? 0} m)`);
+          if (autoRouteAfter) {
+            triggerGuidedRoute(pt.lat, pt.lon, "Your device location");
+          }
+        },
+        (err) => {
+          setLocating(false);
+          setLocationNotice(
+            err.code === 1
+              ? "Location permission denied — routing from selected flood zone (or tap any road)."
+              : "Could not lock GPS right now — routing from selected flood zone."
+          );
+          if (autoRouteAfter) {
+            const fallbackLat = activeZone?.lat ?? selected?.latitude ?? 26.1903;
+            const fallbackLon = activeZone?.lon ?? selected?.longitude ?? 91.745;
+            triggerGuidedRoute(fallbackLat, fallbackLon, activeZone ? activeZone.name : "Selected zone");
+          }
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+      );
+    },
+    [activeZone, selected, triggerGuidedRoute]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getLiveWeather(activeFocusLat, activeFocusLon, stormDrill, controller.signal)
+      .then((res) => {
+        setWeather(res);
+        if (res.alert_recommended) {
+          setGuidelinesModalOpen(true);
+        }
+      })
+      .catch(() => {});
+    const timer = window.setInterval(() => {
+      getLiveWeather(activeFocusLat, activeFocusLon, stormDrill)
+        .then((res) => {
+          setWeather(res);
+          if (res.alert_recommended) setGuidelinesModalOpen(true);
+        })
+        .catch(() => {});
+    }, 300000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [activeFocusLat, activeFocusLon, stormDrill]);
+
+  const handleAcceptGuidelinesAndRoute = useCallback(() => {
+    setGuidelinesModalOpen(false);
+    setManualAlert(true);
+    setTab("Map");
+    if (deviceLocation) {
+      triggerGuidedRoute(deviceLocation.lat, deviceLocation.lon, "Your device location");
+    } else {
+      detectDeviceLocation(true);
+    }
+  }, [deviceLocation, detectDeviceLocation, triggerGuidedRoute]);
+
   const scenarioHasAlert = Boolean(
     scenarioResult?.rows.some((r) => r.status === "warning" || r.status === "danger")
   );
   const zoneHasHazard = Boolean(activeZone && (activeZone.rp100_hazard_level ?? 0) >= 1);
   const stationHasHazard = Boolean(selected && (selected.rp100_hazard_level ?? 0) >= 1);
   const gaugeHasAlert = observedState === "warning" || observedState === "danger";
-  const autoAlertActive = scenarioHasAlert || gaugeHasAlert || zoneHasHazard || stationHasHazard;
+  const weatherHasAlert = Boolean(weather?.alert_recommended || stormDrill);
+  const autoAlertActive =
+    weatherHasAlert || scenarioHasAlert || gaugeHasAlert || zoneHasHazard || stationHasHazard;
   const alertActive = manualAlert !== null ? manualAlert : autoAlertActive;
   const alertReason =
-    manualAlert === true
+    weatherHasAlert && weather
+      ? weather.headline
+      : manualAlert === true
       ? "Simulated alert mode · showing green routes outside mapped flood (demo)"
       : scenarioHasAlert
       ? "Scenario Lab alert · showing green evacuation routes (demo)"
@@ -278,7 +396,11 @@ export function AssamTwin() {
       ? `RP100 flood hazard mapped near ${selected.station_name}`
       : "";
   const drawerOpen = tab !== "Map";
-  const tickerText = `SAFEVAC INDIA FLOOD RESEARCH · API: ${apiState.toUpperCase()} · DB: ${databaseState.replace("_", " ").toUpperCase()}${alertActive ? " · ALERT: GREEN EVACUATION ROUTES SHOWN (DEMO)" : ""} · ZONE: ${activeZone ? `${activeZone.state.toUpperCase()} — ${activeZone.name.toUpperCase()}` : selected?.station_name?.toUpperCase() ?? "INDIA"} · JRC CEMS-GLOFAS RP100 · NO LIVE GAUGE FEED · EVACUATION ROUTES ARE DEMO, NOT OFFICIAL GUIDANCE ·`;
+  const weatherSummaryTicker =
+    weather?.available && weather.current && weather.forecast
+      ? ` · LIVE WEATHER: ${weather.current.condition.toUpperCase()} ${weather.current.temperature_c}°C, ${weather.forecast.next_24h_rain_mm}MM/24H (${weather.flood_risk_level.toUpperCase()} RISK)`
+      : "";
+  const tickerText = `SAFEVAC INDIA FLOOD RESEARCH · API: ${apiState.toUpperCase()} · DB: ${databaseState.replace("_", " ").toUpperCase()}${weatherSummaryTicker}${alertActive ? " · ALERT: GREEN EVACUATION ROUTES SHOWN (DEMO)" : ""} · ZONE: ${deviceLocation ? `DEVICE GPS (${deviceLocation.lat.toFixed(3)}, ${deviceLocation.lon.toFixed(3)})` : activeZone ? `${activeZone.state.toUpperCase()} — ${activeZone.name.toUpperCase()}` : selected?.station_name?.toUpperCase() ?? "INDIA"} · JRC CEMS-GLOFAS RP100 · NO LIVE GAUGE FEED · EVACUATION ROUTES ARE DEMO, NOT OFFICIAL GUIDANCE ·`;
 
   return (
     <main className="safevac-frame">
@@ -380,6 +502,20 @@ export function AssamTwin() {
             alertActive={alertActive}
             alertReason={alertReason}
             onToggleAlert={() => setManualAlert((cur) => (cur === null ? !autoAlertActive : !cur))}
+            deviceLocation={deviceLocation}
+            locating={locating}
+            onLocateMe={() => detectDeviceLocation(true)}
+            weather={weather}
+            onOpenWeatherAlert={() => setGuidelinesModalOpen(true)}
+            stormDrill={stormDrill}
+            onToggleStormDrill={() => {
+              setStormDrill((prev) => {
+                const next = !prev;
+                if (next) setGuidelinesModalOpen(true);
+                return next;
+              });
+            }}
+            guidedRouteRequest={guidedRouteRequest}
           />
         </div>
 
@@ -1025,6 +1161,117 @@ export function AssamTwin() {
           </div>
         </aside>
       </div>
+
+      {guidelinesModalOpen && (
+        <div className="flood-alert-backdrop" role="dialog" aria-modal="true" aria-label="Incoming flood weather alert and evacuation guidelines">
+          <div className={`flood-alert-modal ${weather?.alert_recommended || stormDrill ? "is-urgent" : ""}`}>
+            <div className="flood-alert-top">
+              <span className={`flood-risk-badge risk-${weather?.flood_risk_level ?? "watch"}`}>
+                {stormDrill
+                  ? "STORM ALERT DRILL · EVACUATION ADVISORY"
+                  : weather?.alert_recommended
+                  ? "INCOMING FLOOD ALERT · EVACUATE SOON"
+                  : `LIVE WEATHER BROADCAST · ${(weather?.flood_risk_level ?? "WATCH").toUpperCase()} RISK`}
+              </span>
+              <button
+                className="flood-alert-close"
+                onClick={() => setGuidelinesModalOpen(false)}
+                aria-label="Close weather alert dialog"
+              >
+                ✕
+              </button>
+            </div>
+
+            <h2>
+              {weather?.headline ??
+                "Live weather forecast & incoming flood preparedness"}
+            </h2>
+            <p className="flood-alert-sub">
+              {weather?.reason ??
+                "Connects live Open-Meteo weather broadcast to your device location and mapped RP100 flood zones."}
+            </p>
+
+            {weather?.available && weather.current && weather.forecast ? (
+              <div className="weather-stats-grid">
+                <div>
+                  <small>CONDITION</small>
+                  <strong>{weather.current.condition}</strong>
+                </div>
+                <div>
+                  <small>TEMP / HUMIDITY</small>
+                  <strong>
+                    {weather.current.temperature_c}°C · {weather.current.humidity_pct}%
+                  </strong>
+                </div>
+                <div>
+                  <small>NEXT 24H RAIN</small>
+                  <strong>{weather.forecast.next_24h_rain_mm} mm</strong>
+                </div>
+                <div>
+                  <small>PEAK / PROB</small>
+                  <strong>
+                    {weather.forecast.peak_hourly_rain_mm} mm/h · {weather.forecast.max_precip_prob_24h}%
+                  </strong>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="flood-guidelines-box">
+              <strong>SAFETY &amp; EVACUATION GUIDELINES</strong>
+              <ul>
+                {(weather?.guidelines ?? [
+                  "Move early toward higher ground or the highlighted shelter before roads flood.",
+                  "Never walk or drive through moving floodwater or submerged underpasses.",
+                  "Carry ID, essential medicines, drinking water, phone charger, and torch.",
+                  "Follow official IMD, NDMA, SDRF, and local district authority advisories.",
+                ]).map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              <label className="guidelines-check">
+                <input
+                  type="checkbox"
+                  checked={guidelinesChecked}
+                  onChange={(e) => setGuidelinesChecked(e.target.checked)}
+                />
+                <span>
+                  I accept these evacuation guidelines and want to be guided from my current
+                  device location to a safer shelter route (demo, not official guidance).
+                </span>
+              </label>
+            </div>
+
+            {locationNotice ? (
+              <p className="flood-location-note">{locationNotice}</p>
+            ) : null}
+
+            <div className="flood-alert-actions">
+              <button
+                className="flood-accept-btn"
+                disabled={!guidelinesChecked || locating}
+                onClick={handleAcceptGuidelinesAndRoute}
+              >
+                {locating
+                  ? "Detecting device location…"
+                  : deviceLocation
+                  ? "Accept Guidelines & Guide Me from My Location →"
+                  : "Accept Guidelines · Detect Location & Route →"}
+              </button>
+              <button
+                className="flood-drill-btn"
+                onClick={() => setStormDrill((v) => !v)}
+              >
+                {stormDrill ? "Switch to Live Weather" : "Simulate Incoming Storm"}
+              </button>
+            </div>
+
+            <small className="flood-alert-disclaimer">
+              {weather?.disclaimer ??
+                "Demo weather-assisted guidance, not an official IMD/NDMA/CWC warning. No live river-gauge feed is connected."}
+            </small>
+          </div>
+        </div>
+      )}
 
       {/* Bottom-left pixel beacon & bottom-center scrolling status ticker */}
       <button

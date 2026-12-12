@@ -165,8 +165,45 @@ export type IndiaDangerZone = {
   rp100_hazard_level: number | null;
 };
 
+export type LiveWeatherAdvisory = {
+  available: boolean;
+  is_live_weather: boolean;
+  simulated_storm: boolean;
+  lat: number;
+  lon: number;
+  timezone?: string;
+  observed_at?: string;
+  current?: {
+    temperature_c: number;
+    humidity_pct: number;
+    wind_speed_kmh: number;
+    precipitation_mm: number;
+    rain_mm: number;
+    weather_code: number;
+    condition: string;
+  };
+  forecast?: {
+    next_6h_rain_mm: number;
+    next_24h_rain_mm: number;
+    next_48h_rain_mm: number;
+    peak_hourly_rain_mm: number;
+    max_precip_prob_24h: number;
+  };
+  rp100_center_level: number;
+  rp100_nearby_level: number;
+  flood_risk_level: "low" | "watch" | "elevated" | "high";
+  alert_recommended: boolean;
+  headline: string;
+  reason: string;
+  guidelines: string[];
+  source: string;
+  disclaimer: string;
+};
+
 export const getAssamStations = (signal?: AbortSignal) => getJson<{ stations: AssamStation[]; count: number; coordinate_reference: string }>("/api/assam/stations", signal);
 export const getIndiaDangerZones = (signal?: AbortSignal) => getJson<{ zones: IndiaDangerZone[]; count: number; note: string }>("/api/assam/danger-zones", signal);
+export const getLiveWeather = (lat: number, lon: number, simulateStorm = false, signal?: AbortSignal) =>
+  getJson<LiveWeatherAdvisory>(`/api/assam/weather?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}&simulate_storm=${simulateStorm ? "true" : "false"}`, signal);
 export const getAssamFloodHazard = (signal?: AbortSignal) => getJson<FloodHazardInfo>("/api/assam/flood-hazard", signal);
 export const getAssamEvacShelters = (lat: number, lon: number, signal?: AbortSignal) => getJson<{ shelters: EvacuationShelter[]; count: number; label: string; attribution: string }>(`/api/assam/evacuation/shelters?lat=${lat}&lon=${lon}&limit=80`, signal);
 export const getAssamEvacRoute = (lat: number, lon: number, signal?: AbortSignal) => getJson<EvacuationRouteResult>(`/api/assam/evacuation/route?lat=${lat}&lon=${lon}&max_routes=3`, signal);
