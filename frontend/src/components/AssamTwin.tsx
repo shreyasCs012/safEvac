@@ -116,7 +116,9 @@ export function AssamTwin() {
   >("checking");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [demoMode, setDemoMode] = useState(true);
+  // Demo mode is ONLY for the Website simulation; Civilian App Mode (?mode=app) has NO demo mode.
+  const [demoMode, setDemoMode] = useState(!isAppMode);
+  const effectiveDemoMode = isAppMode ? false : demoMode;
   const [deviceLocation, setDeviceLocation] = useState<DeviceLocationPoint | null>(null);
   const [locating, setLocating] = useState(false);
   const [locationNotice, setLocationNotice] = useState("");
@@ -124,7 +126,9 @@ export function AssamTwin() {
   const [guidelinesModalOpen, setGuidelinesModalOpen] = useState(false);
   const [guidelinesChecked, setGuidelinesChecked] = useState(true);
   const [guidedRouteRequest, setGuidedRouteRequest] = useState<GuidedRouteRequest | null>(null);
+  const [recenterGpsNonce, setRecenterGpsNonce] = useState(0);
   const focusIntentRef = useRef(0);
+  const hasInitialGpsCenterRef = useRef(false);
 
   const selected = stations.find((station) => station.station_code === selectedCode) ?? null;
   const latest = history.at(-1) ?? null;
@@ -314,12 +318,7 @@ export function AssamTwin() {
     (autoRouteAfter = true) => {
       const intentToken = ++focusIntentRef.current;
       if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
-        setLocationNotice("Geolocation not supported on this device — routing from selected flood zone.");
-        if (autoRouteAfter) {
-          const fallbackLat = activeZone?.lat ?? selected?.latitude ?? 26.1903;
-          const fallbackLon = activeZone?.lon ?? selected?.longitude ?? 91.745;
-          triggerGuidedRoute(fallbackLat, fallbackLon, activeZone ? activeZone.name : "Selected zone");
-        }
+        setLocationNotice("Geolocation not supported on this device.");
         return;
       }
       setLocating(true);
@@ -333,13 +332,14 @@ export function AssamTwin() {
             accuracy: Math.round(pos.coords.accuracy),
           };
           setDeviceLocation(pt);
-          // Prevent snap-back: if the user clicked Assam or another zone while GPS was locking,
+          // Prevent snap-back: if the user clicked Assam or panned away while GPS was locking,
           // keep their chosen location focused and do not pull the camera back!
           if (focusIntentRef.current !== intentToken) {
             return;
           }
           setFocusSource("gps");
-          setLocationNotice(`Device GPS locked (±${pt.accuracy ?? 0} m)`);
+          setRecenterGpsNonce(Date.now());
+          setLocationNotice(`Device GPS active (±${pt.accuracy ?? 0} m)`);
           if (autoRouteAfter) {
             triggerGuidedRoute(pt.lat, pt.lon, "Your device location");
           }
@@ -351,62 +351,57 @@ export function AssamTwin() {
           }
           setLocationNotice(
             err.code === 1
-              ? "Location permission denied — routing from selected flood zone (or tap any road)."
-              : "Could not lock GPS right now — routing from selected flood zone."
+              ? "Location permission denied — you can still browse the map and tap any location."
+              : "Could not lock GPS right now — you can still browse any location on the map."
           );
-          if (autoRouteAfter) {
-            const fallbackLat = activeZone?.lat ?? selected?.latitude ?? 26.1903;
-            const fallbackLon = activeZone?.lon ?? selected?.longitude ?? 91.745;
-            triggerGuidedRoute(fallbackLat, fallbackLon, activeZone ? activeZone.name : "Selected zone");
-          }
         },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
       );
     },
-    [activeZone, selected, triggerGuidedRoute]
+    [triggerGuidedRoute]
   );
 
-  // Move locator live as the device moves while GPS mode is active (never snaps away from Assam/other zones)
+  // Keep GPS live continuously in the background so the companion pin follows your device,
+  // while NEVER pulling/redirecting the map camera back to you when browsing other places!
   useEffect(() => {
-    if (focusSource !== "gps" || typeof navigator === "undefined" || !("geolocation" in navigator)) {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
       return;
     }
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
-        setDeviceLocation({
+        const pt: DeviceLocationPoint = {
           lat: pos.coords.latitude,
           lon: pos.coords.longitude,
           accuracy: Math.round(pos.coords.accuracy),
-        });
+        };
+        setDeviceLocation(pt);
+        // In App Mode, smoothly center once on initial startup lock only; afterwards let user browse freely!
+        if (isAppMode && !hasInitialGpsCenterRef.current) {
+          hasInitialGpsCenterRef.current = true;
+          setRecenterGpsNonce(Date.now());
+        }
       },
       () => {},
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [focusSource]);
-
-  useEffect(() => {
-    if (!isAppMode) return;
-    detectDeviceLocation(true);
-    // Civilian App Mode (?mode=app): automatically lock onto the device's GPS once on launch.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAppMode]);
 
   useEffect(() => {
     const controller = new AbortController();
-    getLiveWeather(activeFocusLat, activeFocusLon, demoMode, controller.signal)
+    getLiveWeather(activeFocusLat, activeFocusLon, effectiveDemoMode, controller.signal)
       .then((res) => {
         setWeather(res);
-        if (!demoMode && res.alert_recommended) {
+        if (!effectiveDemoMode && res.alert_recommended) {
           setGuidelinesModalOpen(true);
         }
       })
       .catch(() => {});
     const timer = window.setInterval(() => {
-      getLiveWeather(activeFocusLat, activeFocusLon, demoMode)
+      getLiveWeather(activeFocusLat, activeFocusLon, effectiveDemoMode)
         .then((res) => {
           setWeather(res);
-          if (!demoMode && res.alert_recommended) setGuidelinesModalOpen(true);
+          if (!effectiveDemoMode && res.alert_recommended) setGuidelinesModalOpen(true);
         })
         .catch(() => {});
     }, 300000);
@@ -414,7 +409,7 @@ export function AssamTwin() {
       controller.abort();
       window.clearInterval(timer);
     };
-  }, [activeFocusLat, activeFocusLon, demoMode]);
+  }, [activeFocusLat, activeFocusLon, effectiveDemoMode]);
 
   const handleAcceptGuidelinesAndRoute = useCallback(() => {
     setGuidelinesModalOpen(false);
@@ -433,13 +428,18 @@ export function AssamTwin() {
   const zoneHasHazard = Boolean(activeZone && (activeZone.rp100_hazard_level ?? 0) >= 1);
   const stationHasHazard = Boolean(selected && (selected.rp100_hazard_level ?? 0) >= 1);
   const gaugeHasAlert = observedState === "warning" || observedState === "danger";
-  const weatherHasAlert = Boolean(weather?.alert_recommended || demoMode);
-  const alertActive =
-    demoMode || weatherHasAlert || scenarioHasAlert || gaugeHasAlert || (!deviceLocation && (zoneHasHazard || stationHasHazard));
+  const weatherHasAlert = Boolean(weather?.alert_recommended || effectiveDemoMode);
+  const alertActive = isAppMode
+    ? Boolean(weather?.alert_recommended)
+    : effectiveDemoMode ||
+      weatherHasAlert ||
+      scenarioHasAlert ||
+      gaugeHasAlert ||
+      (focusSource !== "gps" && (zoneHasHazard || stationHasHazard));
   const alertReason =
-    demoMode
+    effectiveDemoMode
       ? weather?.headline ?? "Demo mode · Flood RP100/1000 red zone & green evacuation routes shown"
-      : weatherHasAlert && weather
+      : weather?.alert_recommended && weather
       ? weather.headline
       : scenarioHasAlert
       ? "Scenario Lab alert · showing green evacuation routes (demo)"
@@ -579,17 +579,30 @@ export function AssamTwin() {
             onViewChange={setMapView}
             alertActive={alertActive}
             alertReason={alertReason}
-            demoMode={demoMode}
-            onToggleDemoMode={() => {
-              setDemoMode((prev) => {
-                const next = !prev;
-                if (next) setGuidelinesModalOpen(true);
-                return next;
-              });
-            }}
+            demoMode={effectiveDemoMode}
+            onToggleDemoMode={
+              isAppMode
+                ? undefined
+                : () => {
+                    setDemoMode((prev) => {
+                      const next = !prev;
+                      if (next) setGuidelinesModalOpen(true);
+                      return next;
+                    });
+                  }
+            }
             deviceLocation={deviceLocation}
+            recenterGpsNonce={recenterGpsNonce}
             locating={locating}
-            onLocateMe={() => detectDeviceLocation(true)}
+            onLocateMe={() => detectDeviceLocation(!isAppMode)}
+            onRouteFromGps={() => {
+              if (deviceLocation) {
+                setFocusSource("gps");
+                triggerGuidedRoute(deviceLocation.lat, deviceLocation.lon, "Your location");
+              } else {
+                detectDeviceLocation(true);
+              }
+            }}
             weather={weather}
             onOpenWeatherAlert={() => setGuidelinesModalOpen(true)}
             guidedRouteRequest={guidedRouteRequest}
@@ -1246,7 +1259,7 @@ export function AssamTwin() {
           <div className={`flood-alert-modal ${weather?.alert_recommended || demoMode ? "is-urgent" : ""}`}>
             <div className="flood-alert-top">
               <span className={`flood-risk-badge risk-${weather?.flood_risk_level ?? "watch"}`}>
-                {demoMode
+                {effectiveDemoMode
                   ? "DEMO MODE · INCOMING FLOOD ALERT"
                   : weather?.alert_recommended
                   ? "INCOMING FLOOD ALERT · EVACUATE SOON"
@@ -1370,12 +1383,14 @@ export function AssamTwin() {
                   ? "Accept Guidelines & Guide Me from My Location →"
                   : "Accept Guidelines · Detect Location & Route →"}
               </button>
-              <button
-                className="flood-drill-btn"
-                onClick={() => setDemoMode((v) => !v)}
-              >
-                {demoMode ? "Turn Demo Mode OFF (Live Weather)" : "Turn Demo Mode ON"}
-              </button>
+              {!isAppMode ? (
+                <button
+                  className="flood-drill-btn"
+                  onClick={() => setDemoMode((v) => !v)}
+                >
+                  {effectiveDemoMode ? "Turn Demo Mode OFF (Live Weather)" : "Turn Demo Mode ON"}
+                </button>
+              ) : null}
             </div>
 
             <small className="flood-alert-disclaimer">

@@ -487,10 +487,10 @@ async function getSheltersDirectOverpass(
   const cached = shelterCache.get(key);
   if (cached) return cached;
 
-  const q = `[out:json][timeout:10];(node["amenity"~"^(hospital|school|college|university|shelter|community_centre|townhall)$"](around:2800,${lat.toFixed(5)},${lon.toFixed(5)});way["amenity"~"^(hospital|school|college|university|shelter|community_centre|townhall)$"](around:2800,${lat.toFixed(5)},${lon.toFixed(5)}););out center 40;`;
+  const q = `[out:json][timeout:12];(node["amenity"~"^(hospital|clinic|school|college|university|shelter|community_centre|townhall)$"](around:5000,${lat.toFixed(5)},${lon.toFixed(5)});way["amenity"~"^(hospital|clinic|school|college|university|shelter|community_centre|townhall)$"](around:5000,${lat.toFixed(5)},${lon.toFixed(5)});node["healthcare"~"^(hospital|clinic)$"](around:5000,${lat.toFixed(5)},${lon.toFixed(5)}););out center 50;`;
   const resp = await fetchWithTimeout(
     `https://overpass-api.de/api/interpreter?data=${encodeURIComponent(q)}`,
-    9000,
+    12000,
     signal
   );
   if (!resp.ok) throw new Error(`Overpass HTTP ${resp.status}`);
@@ -649,7 +649,7 @@ export async function getAssamEvacShelters(lat: number, lon: number, signal?: Ab
   try {
     const resp = await fetchWithTimeout(
       apiUrl(`/api/assam/evacuation/shelters?lat=${lat}&lon=${lon}&limit=80`),
-      3500,
+      10000,
       signal
     );
     if (resp.ok) {
@@ -670,7 +670,7 @@ export async function getAssamEvacRoute(lat: number, lon: number, signal?: Abort
   try {
     const resp = await fetchWithTimeout(
       apiUrl(`/api/assam/evacuation/route?lat=${lat}&lon=${lon}&max_routes=3`),
-      4500,
+      12000,
       signal
     );
     if (resp.ok) return (await resp.json()) as EvacuationRouteResult;

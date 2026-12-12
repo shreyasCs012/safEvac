@@ -23,7 +23,6 @@ import {
 import {
   Glass3dIcon,
   GlassBellIcon,
-  GlassDemoIcon,
   GlassGpsIcon,
   GlassShieldIcon,
   GlassSpeakerIcon,
@@ -71,8 +70,10 @@ type Props = {
   demoMode?: boolean;
   onToggleDemoMode?: () => void;
   deviceLocation?: DeviceLocationPoint | null;
+  recenterGpsNonce?: number;
   locating?: boolean;
   onLocateMe?: () => void;
+  onRouteFromGps?: () => void;
   weather?: LiveWeatherAdvisory | null;
   onOpenWeatherAlert?: () => void;
   guidedRouteRequest?: GuidedRouteRequest | null;
@@ -357,11 +358,13 @@ export function AssamMap({
   onViewChange,
   alertActive = false,
   alertReason = "",
-  demoMode = true,
+  demoMode = false,
   onToggleDemoMode,
   deviceLocation = null,
+  recenterGpsNonce = 0,
   locating = false,
   onLocateMe,
+  onRouteFromGps,
   weather = null,
   onOpenWeatherAlert,
   guidedRouteRequest = null,
@@ -386,6 +389,7 @@ export function AssamMap({
   const [view, setView] = useState<MapViewMode>(externalView ?? "top");
   const lastAlertRouteKeyRef = useRef("");
   const lastGuidedNonceRef = useRef(0);
+  const lastRecenterNonceRef = useRef(0);
   const routeReqIdRef = useRef(0);
   const routeAbortRef = useRef<AbortController | null>(null);
   const lastSpokenStepRef = useRef(-1);
@@ -426,7 +430,8 @@ export function AssamMap({
   );
 
   const demoFloodGeoJson = useMemo<GeoJSON.FeatureCollection>(() => {
-    const showSyntheticHere = demoMode && (weather?.rp100_nearby_level ?? 0) === 0;
+    // Demo flood simulation overlay is strictly for Website Demo Mode, never shown in Civilian App Mode.
+    const showSyntheticHere = !isAppMode && demoMode && (weather?.rp100_nearby_level ?? 0) === 0;
     if (!showSyntheticHere) {
       return { type: "FeatureCollection", features: [] };
     }
@@ -985,27 +990,10 @@ export function AssamMap({
         type: "circle",
         source: "user-location",
         paint: {
-          "circle-radius": 8,
+          "circle-radius": isAppMode ? 6 : 8,
           "circle-color": "#007aff",
           "circle-stroke-color": "#ffffff",
-          "circle-stroke-width": 2.8,
-        },
-      });
-      map.addLayer({
-        id: "user-location-label",
-        type: "symbol",
-        source: "user-location",
-        layout: {
-          "text-field": ["get", "label"],
-          "text-font": ["Noto Sans Bold"],
-          "text-size": 11,
-          "text-offset": [0, -1.6],
-          "text-anchor": "bottom",
-        },
-        paint: {
-          "text-color": "#ffffff",
-          "text-halo-color": "#003c80",
-          "text-halo-width": 1.8,
+          "circle-stroke-width": 2.4,
         },
       });
 
@@ -1230,31 +1218,41 @@ export function AssamMap({
     };
   }, []);
 
-  // In App Mode, render our adorable pastel-pink pixel medic companion right at "You are here" (or moving along the route)
+  // In App Mode, render our clean pastel-pink pixel medic companion at live GPS (no "YOU ARE HERE" text)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !readyRef.current || !isAppMode) {
+    if (!map || !readyRef.current || !isAppMode || !deviceLocation) {
       companionMarkerRef.current?.remove();
       companionMarkerRef.current = null;
       return;
     }
-    const coords: [number, number] =
-      simState && (simRunning || simProgress > 0)
-        ? simState.coord
-        : focusSource === "gps" && deviceLocation
-        ? [deviceLocation.lon, deviceLocation.lat]
-        : focusCenter;
+    const coords: [number, number] = [deviceLocation.lon, deviceLocation.lat];
     if (!companionMarkerRef.current) {
       const el = document.createElement("div");
       el.className = "pixel-medic-pin";
-      el.innerHTML = `<div class="pixel-medic-halo"></div><div class="pixel-medic-sprite">${PIXEL_MEDIC_COMPANION_SVG}</div><span class="pixel-medic-tag">YOU ARE HERE</span>`;
+      el.innerHTML = `<div class="pixel-medic-halo"></div><div class="pixel-medic-sprite">${PIXEL_MEDIC_COMPANION_SVG}</div>`;
       companionMarkerRef.current = new Marker({ element: el, anchor: "bottom" })
         .setLngLat(coords)
         .addTo(map);
     } else {
       companionMarkerRef.current.setLngLat(coords);
     }
-  }, [isAppMode, focusSource, deviceLocation, focusCenter, mapReady, simState, simRunning, simProgress]);
+  }, [isAppMode, deviceLocation, mapReady]);
+
+  // Smoothly center on GPS ONLY on initial App lock or explicit GPS button tap — never pull user back while browsing!
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current || !deviceLocation || !recenterGpsNonce) return;
+    if (recenterGpsNonce === lastRecenterNonceRef.current) return;
+    lastRecenterNonceRef.current = recenterGpsNonce;
+    map.easeTo({
+      center: [deviceLocation.lon, deviceLocation.lat],
+      zoom: Math.max(map.getZoom(), 14.5),
+      pitch: view === "tilt3d" ? 58 : 0,
+      duration: 900,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recenterGpsNonce, deviceLocation, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1419,6 +1417,8 @@ export function AssamMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current) return;
+    // In App Mode, allow completely free map browsing — only fly when user explicitly clicks GPS or a station
+    if (isAppMode && focusSource === "gps") return;
     routeAbortRef.current?.abort();
     routeReqIdRef.current += 1;
     setSimRunning(false);
@@ -1450,12 +1450,12 @@ export function AssamMap({
 
       {isAppMode ? (
         <>
-          {/* Minimalist Going / QClay-inspired App Header: clean brand left + 2 Liquid Glass icon circles right */}
+          {/* Minimalist Going / QClay-inspired Civilian App Header (NO Demo Mode, NO crowded toolbar) */}
           <header className="app-minimal-header">
             <button
               className="app-brand-chip"
               onClick={onOpenWeatherAlert}
-              title="safEvac Live Flood & Weather Advisory"
+              title="safEvac Live Flood Hazard & Weather"
             >
               <GlassShieldIcon size={22} />
               <strong>safEvac</strong>
@@ -1465,22 +1465,22 @@ export function AssamMap({
                 <button
                   className="app-circle-btn"
                   onClick={onOpenWeatherAlert}
-                  title="Flood alerts, live weather & evacuation guidelines"
-                  aria-label="Flood alerts and weather"
+                  title="Live weather alerts & evacuation guidelines"
+                  aria-label="Live weather alerts and guidelines"
                 >
                   <GlassBellIcon size={19} />
-                  {(alertActive || demoMode || weather?.alert_recommended) && (
+                  {(alertActive || weather?.alert_recommended) && (
                     <span className="app-bell-dot" aria-hidden="true" />
                   )}
                 </button>
               ) : null}
               {onLocateMe ? (
                 <button
-                  className={`app-circle-btn ${focusSource === "gps" && deviceLocation ? "is-gps-locked" : ""}`}
+                  className={`app-circle-btn ${deviceLocation ? "is-gps-locked" : ""}`}
                   onClick={onLocateMe}
                   disabled={locating}
-                  title="Center on my live GPS location"
-                  aria-label="Detect my live GPS location"
+                  title="Return to my live GPS location"
+                  aria-label="Return to my live GPS location"
                 >
                   <GlassGpsIcon size={19} />
                 </button>
@@ -1488,42 +1488,27 @@ export function AssamMap({
             </div>
           </header>
 
-          {/* Clean Horizon floating turn pill during active movement */}
-          {showMapInstructions && simState?.currentStep && (simRunning || simProgress > 0) ? (
-            <div className={`app-horizon-turn ${simState.arrived ? "is-arrived" : ""}`} role="status">
-              <span className="turn-icon">{simState.currentStep.icon}</span>
-              <div>
-                <strong>{simState.currentStep.instruction}</strong>
-                <small>
-                  {simState.arrived
-                    ? "Arrived safely outside mapped flood"
-                    : `${simState.remainingM} m left · ~${simState.remainingMin} min`}
-                </small>
-              </div>
-            </div>
-          ) : null}
-
-          {/* Floating dark-emerald Demo / Alert pill anchored cleanly above the bottom sheet */}
-          {onToggleDemoMode ? (
+          {/* Floating live Flood Alert pill only when a real weather/flood alert is active */}
+          {alertActive && onOpenWeatherAlert ? (
             <button
-              className={`app-floating-alert-pill ${demoMode ? "is-demo-on" : ""}`}
-              onClick={onToggleDemoMode}
-              title="Toggle Demo Mode (local Flood RP100/1000 red/green zones & storm drill)"
+              className="app-floating-alert-pill is-live-alert"
+              onClick={onOpenWeatherAlert}
+              title="Live flood risk detected — view safety guidelines"
             >
-              <GlassDemoIcon size={15} active={demoMode} />
-              <span>{demoMode ? "Demo ON · RP1000" : "Demo OFF · Live"}</span>
+              <GlassBellIcon size={15} />
+              <span>Flood alert · View guidelines</span>
             </button>
           ) : null}
 
-          {/* Going / QClay-inspired Peek ↔ Expand Liquid Glass Bottom Sheet */}
+          {/* Going / QClay-inspired Peek ↔ Expand Liquid Glass Bottom Sheet (Civilian & Property-Site View) */}
           <section
             className={`app-bottom-sheet ${appSheetExpanded ? "is-expanded" : ""}`}
-            aria-label="Evacuation route and controls"
+            aria-label="Flood zone and shelter route details"
           >
             <button
               className="app-sheet-handle-btn"
               onClick={() => setAppSheetExpanded((e) => !e)}
-              aria-label={appSheetExpanded ? "Collapse route details" : "Expand route details"}
+              aria-label={appSheetExpanded ? "Collapse details" : "Expand details"}
             >
               <span className="app-sheet-handle" />
             </button>
@@ -1540,20 +1525,16 @@ export function AssamMap({
                       ? "Finding safest shelter route…"
                       : activeAlt
                       ? `${activeAlt.shelter.name}`
-                      : "Tap map or GPS to route"}
+                      : "Browse any area or tap for shelter route"}
                   </strong>
                   <small>
                     {activeAlt
-                      ? `~${simState && (simRunning || simProgress > 0) ? simState.remainingMin : activeAlt.estimated_time_min} min · ${
-                          simState && (simRunning || simProgress > 0)
-                            ? `${simState.remainingM} m left`
-                            : `${activeAlt.distance_m} m`
-                        }${
+                      ? `~${activeAlt.estimated_time_min} min · ${activeAlt.distance_m} m${
                           weather?.vehicle_advisory
                             ? ` · ${weather.vehicle_advisory.tier === "extreme" ? "4x4 / Boat" : weather.vehicle_advisory.tier === "high" ? "SUV / Bus" : weather.vehicle_advisory.tier === "moderate" ? "Car / SUV" : "Walk / Car"}`
                             : ""
                         }`
-                      : "Deflects mapped RP100 flood areas"}
+                      : "Red/Amber = RP100 flood-prone · Tap any site to check route"}
                   </small>
                 </span>
                 <span className="app-route-chevron">{appSheetExpanded ? "⌄" : "⌃"}</span>
@@ -1581,37 +1562,30 @@ export function AssamMap({
             </div>
 
             <div className="app-sheet-chips">
-              <button
-                className={`app-chip ${simRunning ? "is-active" : ""}`}
-                disabled={!activeAlt}
-                onClick={() => {
-                  if (simProgress >= 0.999) {
-                    setSimProgress(0);
-                    lastSpokenStepRef.current = -1;
-                    setSimRunning(true);
-                  } else {
-                    setSimRunning((r) => !r);
-                  }
-                }}
-              >
-                <span className="app-chip-dot green" />
-                <span>{simRunning ? "Pause" : simProgress >= 0.999 ? "Replay" : "Move"}</span>
-              </button>
+              {onRouteFromGps ? (
+                <button
+                  className={`app-chip ${activeAlt ? "is-active" : ""}`}
+                  onClick={onRouteFromGps}
+                >
+                  <span className="app-chip-dot green" />
+                  <span>Evac route</span>
+                </button>
+              ) : null}
 
               <button
                 className={`app-chip ${view === "tilt3d" ? "is-active" : ""}`}
                 onClick={() => applyView(view === "tilt3d" ? "top" : "tilt3d")}
               >
                 {view === "tilt3d" ? <GlassTopViewIcon size={15} /> : <Glass3dIcon size={15} />}
-                <span>{view === "tilt3d" ? "Top view" : "3D view"}</span>
+                <span>{view === "tilt3d" ? "Top view" : "3D sites"}</span>
               </button>
 
               {onOpenWeatherAlert ? (
                 <button
-                  className={`app-chip ${weather?.alert_recommended || demoMode ? "is-urgent" : ""}`}
+                  className={`app-chip ${weather?.alert_recommended ? "is-urgent" : ""}`}
                   onClick={onOpenWeatherAlert}
                 >
-                  <GlassWeatherIcon size={15} urgent={Boolean(weather?.alert_recommended || demoMode)} />
+                  <GlassWeatherIcon size={15} urgent={Boolean(weather?.alert_recommended)} />
                   <span>
                     {weather?.available && weather.current
                       ? `${weather.current.temperature_c}°C · ${weather.forecast?.next_24h_rain_mm ?? 0}mm`
@@ -1623,12 +1597,6 @@ export function AssamMap({
 
             {appSheetExpanded && (
               <div className="app-sheet-expanded-body">
-                <div className="opal-step-strip" aria-label="Evacuation readiness steps">
-                  <span className={deviceLocation ? "step-done" : "step-now"}>1. GPS</span>
-                  <span className={alertActive ? "step-done" : ""}>2. Alert</span>
-                  <span className={activeAlt ? "step-done" : ""}>3. Green Route</span>
-                </div>
-
                 {weather?.vehicle_advisory ? (
                   <div className={`route-vehicle-chip tier-${weather.vehicle_advisory.tier}`}>
                     <strong>Safer vehicle: {weather.vehicle_advisory.recommended_vehicle}</strong>
@@ -1638,14 +1606,15 @@ export function AssamMap({
                   </div>
                 ) : null}
 
-                {showMapInstructions && simState?.currentStep ? (
-                  <div className={`route-turn-banner ${simState.arrived ? "is-arrived" : ""}`}>
+                {showMapInstructions && simState?.currentStep && activeAlt ? (
+                  <div className="route-turn-banner">
                     <span className="turn-icon">{simState.currentStep.icon}</span>
                     <div>
                       <strong>{simState.currentStep.instruction}</strong>
                       <small>
-                        Step {simState.currentStep.index + 1} of {navPlan.steps.length} ·{" "}
-                        {Math.round(simProgress * 100)}% complete
+                        {activeAlt.avoids_all_mapped_hazard
+                          ? "Deflects every mapped RP100 flood cell"
+                          : `Exits mapped flood (${activeAlt.hazard_edges_crossed} wet segment(s)) then deflects hazard`}
                       </small>
                     </div>
                   </div>
@@ -1659,8 +1628,6 @@ export function AssamMap({
                         className={`evac-alt-btn ${idx === activeAltIndex ? "active" : ""}`}
                         onClick={() => {
                           setSelectedAltIndex(idx);
-                          setSimRunning(false);
-                          setSimProgress(0);
                           lastSpokenStepRef.current = -1;
                           stopSpeech();
                         }}
@@ -1672,21 +1639,15 @@ export function AssamMap({
                   </div>
                 ) : null}
 
+                <div className="app-property-flood-key">
+                  <strong>FLOOD-ZONE GUIDE (FOR CIVILIANS &amp; PROPERTY SITES)</strong>
+                  <span><i className="key-dot key-red" /> Red: High RP100 river-flood depth (&ge;3 m)</span>
+                  <span><i className="key-dot key-amber" /> Amber: Lower RP100 depth (&lt;3 m)</span>
+                  <span><i className="key-dot key-shelter" /> Green dot: OSM shelter outside mapped flood</span>
+                </div>
+
                 <div className="app-sheet-footer-row">
-                  <span className="evac-demo-badge">DEMO · NOT OFFICIAL EVACUATION GUIDANCE</span>
-                  {simProgress > 0 ? (
-                    <button
-                      className="sim-btn"
-                      onClick={() => {
-                        setSimRunning(false);
-                        setSimProgress(0);
-                        lastSpokenStepRef.current = -1;
-                        stopSpeech();
-                      }}
-                    >
-                      ↺ Reset locator
-                    </button>
-                  ) : null}
+                  <span className="evac-demo-badge">ROUTING GUIDANCE · NOT OFFICIAL EVACUATION NOTICE</span>
                 </div>
               </div>
             )}
