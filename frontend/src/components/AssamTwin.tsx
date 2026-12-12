@@ -261,8 +261,9 @@ export function AssamTwin() {
     scenarioResult?.rows.some((r) => r.status === "warning" || r.status === "danger")
   );
   const zoneHasHazard = Boolean(activeZone && (activeZone.rp100_hazard_level ?? 0) >= 1);
+  const stationHasHazard = Boolean(selected && (selected.rp100_hazard_level ?? 0) >= 1);
   const gaugeHasAlert = observedState === "warning" || observedState === "danger";
-  const autoAlertActive = scenarioHasAlert || gaugeHasAlert || zoneHasHazard;
+  const autoAlertActive = scenarioHasAlert || gaugeHasAlert || zoneHasHazard || stationHasHazard;
   const alertActive = manualAlert !== null ? manualAlert : autoAlertActive;
   const alertReason =
     manualAlert === true
@@ -273,6 +274,8 @@ export function AssamTwin() {
       ? `Archived ${observedState.toUpperCase()} status at ${selected?.station_name ?? "station"}`
       : activeZone && zoneHasHazard
       ? `RP100 flood hazard mapped near ${activeZone.name}`
+      : selected && stationHasHazard
+      ? `RP100 flood hazard mapped near ${selected.station_name}`
       : "";
   const drawerOpen = tab !== "Map";
   const tickerText = `SAFEVAC INDIA FLOOD RESEARCH · API: ${apiState.toUpperCase()} · DB: ${databaseState.replace("_", " ").toUpperCase()}${alertActive ? " · ALERT: GREEN EVACUATION ROUTES SHOWN (DEMO)" : ""} · ZONE: ${activeZone ? `${activeZone.state.toUpperCase()} — ${activeZone.name.toUpperCase()}` : selected?.station_name?.toUpperCase() ?? "INDIA"} · JRC CEMS-GLOFAS RP100 · NO LIVE GAUGE FEED · EVACUATION ROUTES ARE DEMO, NOT OFFICIAL GUIDANCE ·`;

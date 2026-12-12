@@ -383,7 +383,22 @@ def create_assam_router(
 
     @router.get("/stations")
     def list_stations() -> dict[str, Any]:
-        stations = repository.stations()
+        stations = []
+        for s in repository.stations():
+            item = dict(s)
+            if item.get("mappable") and item.get("latitude") is not None and item.get("longitude") is not None:
+                lat, lon = float(item["latitude"]), float(item["longitude"])
+                hmax = hazard_repo.hazard_level_at(lat, lon) or 0
+                if hmax < 2:
+                    for dlat in (-0.008, 0.0, 0.008):
+                        for dlon in (-0.008, 0.0, 0.008):
+                            hv = hazard_repo.hazard_level_at(lat + dlat, lon + dlon) or 0
+                            if hv > hmax:
+                                hmax = hv
+                item["rp100_hazard_level"] = hmax
+            else:
+                item["rp100_hazard_level"] = None
+            stations.append(item)
         return {"stations": stations, "count": len(stations), "coordinate_reference": "source latitude/longitude; source datum/CRS is not independently documented"}
 
     @router.get("/stations/{station_code}")
@@ -534,7 +549,17 @@ def create_assam_router(
             {"id": "gujarat-surat", "name": "Surat (Tapi Basin)", "state": "Gujarat", "basin": "Tapi", "lat": 21.1702, "lon": 72.8311, "has_local_gauge_archive": False, "station_code": None},
         ]
         for z in zones:
-            z["rp100_hazard_level"] = hazard_repo.hazard_level_at(z["lat"], z["lon"])
+            lat, lon = float(z["lat"]), float(z["lon"])
+            center_h = hazard_repo.hazard_level_at(lat, lon)
+            hmax = center_h or 0
+            if hmax < 2:
+                for dlat in (-0.015, -0.008, 0.0, 0.008, 0.015):
+                    for dlon in (-0.015, -0.008, 0.0, 0.008, 0.015):
+                        hv = hazard_repo.hazard_level_at(lat + dlat, lon + dlon) or 0
+                        if hv > hmax:
+                            hmax = hv
+            z["center_hazard_level"] = center_h
+            z["rp100_hazard_level"] = hmax if hmax > 0 else center_h
         return {
             "zones": zones,
             "count": len(zones),

@@ -10,6 +10,7 @@ export type AssamStation = {
   notes: string;
   mappable: boolean;
   latest_status?: "normal" | "warning" | "danger" | "unknown";
+  rp100_hazard_level?: number | null;
 };
 
 export type AssamObservation = {

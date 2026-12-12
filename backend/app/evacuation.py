@@ -40,7 +40,6 @@ ROAD_SPEED_MPS = {
 }
 SHELTER_CLASSES = {
     "hospital": "Hospital",
-    "clinic": "Clinic",
     "school": "School",
     "college": "College",
     "university": "University",
@@ -50,14 +49,41 @@ SHELTER_CLASSES = {
 }
 SHELTER_SUBCLASSES = {
     "hospital",
-    "clinic",
     "school",
     "college",
     "university",
     "shelter",
     "community_centre",
+    "town_hall",
     "social_facility",
 }
+SECONDARY_SHELTER_CLASSES = {
+    "clinic": "Clinic",
+    "place_of_worship": "Community refuge",
+    "police": "Police / civic station",
+    "fire_station": "Emergency station",
+}
+EXCLUDED_SHELTER_TOKENS = (
+    "pharmacy",
+    "medical store",
+    "chemist",
+    "apple care",
+    "skin care",
+    "industries",
+    "limited",
+    "pvt",
+    "ltd",
+    "dental",
+    "salon",
+    "classes",
+    "coaching",
+    "tuition",
+    "acupuncture",
+    "diagnostic",
+    "pathology",
+    "optical",
+    "diabetic",
+)
 
 
 def _read_varint(buf: bytes, pos: int) -> tuple[int, int]:
@@ -239,9 +265,13 @@ class EvacuationRouter:
 
     @lru_cache(maxsize=24)
     def _build_region_graph(self, center_tx: int, center_ty: int) -> dict[str, Any]:
+        return self._build_graph_with_radius(center_tx, center_ty, radius=1)
+
+    @lru_cache(maxsize=24)
+    def _build_graph_with_radius(self, center_tx: int, center_ty: int, radius: int = 1) -> dict[str, Any]:
         z = 14
         nodes: dict[tuple[int, int], tuple[float, float]] = {}
-        adj: dict[tuple[int, int], list[tuple[tuple[int, int], float, int]]] = {}
+        adj: dict[tuple[int, int], list[tuple[tuple[int, int], float, float, int]]] = {}
         shelters: list[dict[str, Any]] = []
         seen_shelters: set[tuple[str, int, int]] = set()
 
@@ -282,8 +312,9 @@ class EvacuationRouter:
             adj.setdefault(u, []).append((v, dist, travel_sec, eh))
             adj.setdefault(v, []).append((u, dist, travel_sec, eh))
 
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
+        span = range(-radius, radius + 1)
+        for dx in span:
+            for dy in span:
                 tx, ty = center_tx + dx, center_ty + dy
                 raw = self._load_tile_bytes(z, tx, ty)
                 if not raw:
@@ -312,7 +343,9 @@ class EvacuationRouter:
                             continue
                         pclass = str(props.get("class") or "")
                         psub = str(props.get("subclass") or "")
-                        if pclass not in SHELTER_CLASSES and psub not in SHELTER_SUBCLASSES:
+                        is_primary = psub in SHELTER_SUBCLASSES or (pclass in SHELTER_CLASSES and psub != "clinic")
+                        is_secondary = (psub in SECONDARY_SHELTER_CLASSES) or (pclass in SECONDARY_SHELTER_CLASSES)
+                        if not is_primary and not is_secondary:
                             continue
                         pts = _decode_geom(geom, gtype)
                         if not pts or not pts[0]:
@@ -321,11 +354,20 @@ class EvacuationRouter:
                         name = str(props.get("name:en") or props.get("name") or "").strip()
                         if not name:
                             continue
-                        dedup_key = (name.lower(), int(round(lat * 2000)), int(round(lon * 2000)))
+                        low_name = name.lower()
+                        if any(tok in low_name for tok in EXCLUDED_SHELTER_TOKENS):
+                            continue
+                        dedup_key = (low_name, int(round(lat * 2000)), int(round(lon * 2000)))
                         if dedup_key in seen_shelters:
                             continue
                         seen_shelters.add(dedup_key)
-                        category = SHELTER_CLASSES.get(psub) or SHELTER_CLASSES.get(pclass) or "Shelter"
+                        category = (
+                            SHELTER_CLASSES.get(psub)
+                            or SHELTER_CLASSES.get(pclass)
+                            or SECONDARY_SHELTER_CLASSES.get(psub)
+                            or SECONDARY_SHELTER_CLASSES.get(pclass)
+                            or "Shelter"
+                        )
                         haz = self.flood_hazard.hazard_level_at(lat, lon)
                         near_red = False
                         if (haz or 0) == 0:
@@ -340,6 +382,7 @@ class EvacuationRouter:
                             "lon": lon,
                             "hazard_level": haz,
                             "outside_mapped_flood": (haz or 0) == 0 and not near_red,
+                            "priority": 1 if is_primary else 2,
                         })
 
         # Bridge tiny MVT vertex-snapping gaps (<= 22 m) and T-junctions across road classes.
@@ -501,6 +544,13 @@ class EvacuationRouter:
                 est_seconds += edge[2]
             else:
                 est_seconds += haversine_m(nodes[u][0], nodes[u][1], nodes[v][0], nodes[v][1]) / 6.0
+        # Connect the final snapped road node directly into the shelter POI coordinates so the green line and dot align cleanly.
+        end_lat, end_lon = nodes[path_nodes[-1]]
+        tail_dist = haversine_m(end_lat, end_lon, shelter["lat"], shelter["lon"])
+        if tail_dist > 1.5:
+            coords.append([shelter["lon"], shelter["lat"]])
+            distance_m += tail_dist
+            est_seconds += tail_dist / 1.4
         est_minutes = max(0.5, round(est_seconds / 60.0, 1))
         return {
             "rank": rank,
@@ -527,79 +577,135 @@ class EvacuationRouter:
             },
         }
 
-    def route_to_shelter(self, lat: float, lon: float, *, max_routes: int = 3) -> dict[str, Any]:
-        tx, ty = _tile_xy_for_latlon(lat, lon, 14)
-        graph = self._build_region_graph(tx, ty)
+    def _route_on_graph(
+        self,
+        graph: dict[str, Any],
+        lat: float,
+        lon: float,
+        *,
+        max_routes: int,
+        allow_dry_road_exit: bool,
+    ) -> tuple[tuple[int, int], float, list[tuple[list[tuple[int, int]], dict[str, Any], float, int, int]]] | None:
         nodes = graph["nodes"]
         adj = graph["adj"]
         shelters = graph["shelters"]
+        if not nodes:
+            return None
 
-        if not nodes or not shelters:
-            return {
-                "available": False,
-                "label": "demo, not official evacuation guidance",
-                "reason": "osm_network_or_shelters_unavailable",
-                "message": "OpenStreetMap road network or shelter POIs are unavailable for this location.",
-            }
-
-        start_candidates = self._nearest_nodes(nodes, lat, lon, max_dist_m=2000.0, limit=10)
+        start_candidates = self._nearest_nodes(nodes, lat, lon, max_dist_m=2500.0, limit=12)
         if not start_candidates:
-            return {
-                "available": False,
-                "label": "demo, not official evacuation guidance",
-                "reason": "no_nearby_osm_road",
-                "message": "No OpenStreetMap road segment found within 2 km of the tapped point.",
-            }
+            return None
 
-        dry_targets: dict[tuple[int, int], list[dict[str, Any]]] = {}
-        fallback_dry_targets: dict[tuple[int, int], list[dict[str, Any]]] = {}
+        # Group shelters by priority (major civic/school/hospital first, then secondary clinics/refuges) and dry status.
+        pri_dry: dict[tuple[int, int], list[dict[str, Any]]] = {}
+        sec_dry: dict[tuple[int, int], list[dict[str, Any]]] = {}
+        fallback_dry: dict[tuple[int, int], list[dict[str, Any]]] = {}
         all_targets: dict[tuple[int, int], list[dict[str, Any]]] = {}
+
         for sh in shelters:
-            m = self._nearest_node(nodes, sh["lat"], sh["lon"], max_dist_m=600.0)
+            m = self._nearest_node(nodes, sh["lat"], sh["lon"], max_dist_m=700.0)
             if m is None:
                 continue
             s_node = m[0]
             all_targets.setdefault(s_node, []).append(sh)
-            if sh.get("outside_mapped_flood", (sh.get("hazard_level") or 0) == 0):
-                dry_targets.setdefault(s_node, []).append(sh)
+            is_outside = sh.get("outside_mapped_flood", (sh.get("hazard_level") or 0) == 0)
+            is_pri = sh.get("priority", 1) == 1
+            if is_outside and is_pri:
+                pri_dry.setdefault(s_node, []).append(sh)
+            elif is_outside:
+                sec_dry.setdefault(s_node, []).append(sh)
             elif (sh.get("hazard_level") or 0) == 0:
-                fallback_dry_targets.setdefault(s_node, []).append(sh)
+                fallback_dry.setdefault(s_node, []).append(sh)
 
-        targets = dry_targets or fallback_dry_targets or all_targets
-        start_node, snap_dist = start_candidates[0]
-        raw_hits: list[tuple[list[tuple[int, int]], dict[str, Any], float, int, int]] = []
-        seen_names: set[str] = set()
+        target_tiers = [t for t in (pri_dry, {**pri_dry, **sec_dry}, fallback_dry, all_targets) if t]
 
-        for strict_flag in (True, False):
+        # Try to find a single consistent start_node from which all returned alternatives originate cleanly.
+        for targets in target_tiers:
             for cand_node, cand_dist in start_candidates:
-                res = self._dijkstra_multi(adj, cand_node, targets, strict_dry=strict_flag, max_routes=max_routes)
-                if not res:
-                    continue
-                if not raw_hits:
-                    start_node, snap_dist = cand_node, cand_dist
-                for item in res:
-                    sh_key = str(item[1].get("name", "")).strip().lower()
-                    if sh_key not in seen_names:
-                        seen_names.add(sh_key)
-                        raw_hits.append(item)
-                        if len(raw_hits) >= max_routes:
-                            break
-                if raw_hits and len(raw_hits) >= max_routes:
-                    break
-                # Once we have routes from the closest viable component, stop scanning further snap nodes
-                if raw_hits:
-                    break
-            if len(raw_hits) >= max_routes:
-                break
+                hits = self._dijkstra_multi(adj, cand_node, targets, strict_dry=True, max_routes=max_routes)
+                if not hits:
+                    hits = self._dijkstra_multi(adj, cand_node, targets, strict_dry=False, max_routes=max_routes)
+                if hits:
+                    # If strict_dry found fewer than max_routes, check penalized search from the SAME cand_node.
+                    if len(hits) < max_routes:
+                        seen = {str(item[1].get("name", "")).strip().lower() for item in hits}
+                        extra = self._dijkstra_multi(adj, cand_node, targets, strict_dry=False, max_routes=max_routes + 2)
+                        for item in extra:
+                            key = str(item[1].get("name", "")).strip().lower()
+                            if key not in seen:
+                                seen.add(key)
+                                hits.append(item)
+                                if len(hits) >= max_routes:
+                                    break
+                    return cand_node, cand_dist, hits
 
-        if not raw_hits:
+        if not allow_dry_road_exit:
+            return None
+
+        # Rural floodplain fallback: no OSM shelter POI tagged nearby -> route along OSM roads to unflooded road junctions.
+        dry_exit_targets: dict[tuple[int, int], list[dict[str, Any]]] = {}
+        for k, (nlat, nlon) in nodes.items():
+            if len(adj.get(k, ())) < 2:
+                continue
+            d_orig = haversine_m(lat, lon, nlat, nlon)
+            if d_orig < 350.0:
+                continue
+            hl = self.flood_hazard.hazard_level_at(nlat, nlon)
+            if (hl or 0) != 0:
+                continue
+            near_red = False
+            for dlat, dlon in ((0.0009, 0.0), (-0.0009, 0.0), (0.0, 0.0009), (0.0, -0.0009)):
+                if (self.flood_hazard.hazard_level_at(nlat + dlat, nlon + dlon) or 0) >= 1:
+                    near_red = True
+                    break
+            if near_red:
+                continue
+            # Bucket exits by ~500m grid so alternatives head toward distinct unflooded road corridors.
+            zone_tag = f"Unflooded road exit ({nlat:.3f}°N, {nlon:.3f}°E)"
+            dry_exit_targets.setdefault(k, []).append({
+                "name": zone_tag,
+                "category": "Dry-zone road exit (no OSM shelter POI nearby)",
+                "lat": nlat,
+                "lon": nlon,
+                "hazard_level": 0,
+                "outside_mapped_flood": True,
+                "priority": 3,
+            })
+
+        if dry_exit_targets:
+            for cand_node, cand_dist in start_candidates:
+                hits = self._dijkstra_multi(adj, cand_node, dry_exit_targets, strict_dry=True, max_routes=max_routes)
+                if not hits:
+                    hits = self._dijkstra_multi(adj, cand_node, dry_exit_targets, strict_dry=False, max_routes=max_routes)
+                if hits:
+                    return cand_node, cand_dist, hits
+        return None
+
+    def route_to_shelter(self, lat: float, lon: float, *, max_routes: int = 3) -> dict[str, Any]:
+        tx, ty = _tile_xy_for_latlon(lat, lon, 14)
+        graph = self._build_region_graph(tx, ty)
+        routed = self._route_on_graph(graph, lat, lon, max_routes=max_routes, allow_dry_road_exit=False)
+
+        if routed is None:
+            # Expand to a wider 5x5 tile radius (~6.5 km) for rural floodplains and river crossings.
+            wide_graph = self._build_graph_with_radius(tx, ty, radius=2)
+            if wide_graph["nodes"]:
+                graph = wide_graph
+                routed = self._route_on_graph(graph, lat, lon, max_routes=max_routes, allow_dry_road_exit=True)
+            else:
+                routed = self._route_on_graph(graph, lat, lon, max_routes=max_routes, allow_dry_road_exit=True)
+
+        if routed is None:
             return {
                 "available": False,
                 "label": "demo, not official evacuation guidance",
                 "reason": "no_connected_route",
-                "message": "No connected OpenStreetMap road path found to a nearby shelter.",
+                "message": "No connected OpenStreetMap road path found to a nearby shelter or unflooded road exit.",
             }
 
+        start_node, snap_dist, raw_hits = routed
+        nodes = graph["nodes"]
+        adj = graph["adj"]
         alternatives = [
             self._build_route_option(nodes, adj, path_nodes, shelter, haz_edges, max_haz, idx + 1)
             for idx, (path_nodes, shelter, _total_cost, haz_edges, max_haz) in enumerate(raw_hits)

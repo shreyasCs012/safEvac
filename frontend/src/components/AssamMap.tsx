@@ -469,6 +469,8 @@ export function AssamMap({
     if (routeResult?.available && alternatives.length > 0) {
       alternatives.forEach((alt, idx) => {
         const isSelected = idx === activeAltIndex;
+        const coords = alt.geojson.geometry.coordinates;
+        const endCoord = coords.length > 0 ? coords[coords.length - 1] : [alt.shelter.lon, alt.shelter.lat];
         features.push({
           ...alt.geojson,
           properties: {
@@ -481,7 +483,7 @@ export function AssamMap({
           type: "Feature",
           geometry: {
             type: "Point",
-            coordinates: [alt.shelter.lon, alt.shelter.lat],
+            coordinates: endCoord,
           },
           properties: {
             kind: isSelected ? "dest" : "alt-dest",
@@ -490,19 +492,26 @@ export function AssamMap({
           },
         });
       });
-      if (routeResult.origin) {
+      const activeCoords = activeAlt?.geojson.geometry.coordinates ?? [];
+      const originCoord =
+        activeCoords.length > 0
+          ? activeCoords[0]
+          : routeResult.origin
+          ? [routeResult.origin.snapped_lon, routeResult.origin.snapped_lat]
+          : null;
+      if (originCoord) {
         features.push({
           type: "Feature",
           geometry: {
             type: "Point",
-            coordinates: [routeResult.origin.snapped_lon, routeResult.origin.snapped_lat],
+            coordinates: originCoord,
           },
           properties: { kind: "origin" },
         });
       }
     }
     return { type: "FeatureCollection", features };
-  }, [routeResult, alternatives, activeAltIndex]);
+  }, [routeResult, alternatives, activeAltIndex, activeAlt]);
 
   const requestRoute = (lat: number, lon: number) => {
     setRouteBusy(true);
@@ -548,15 +557,16 @@ export function AssamMap({
         source: "evac-shelters",
         minzoom: 12,
         paint: {
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 4.5, 15, 7],
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 3.5, 15, 5],
           "circle-color": [
             "case",
             ["==", ["get", "outside"], 1],
             "#28cd41",
             "#ff453a",
           ],
+          "circle-opacity": 0.78,
           "circle-stroke-color": "#ffffff",
-          "circle-stroke-width": 1.8,
+          "circle-stroke-width": 1.4,
         },
       });
       map.addLayer({
@@ -663,10 +673,10 @@ export function AssamMap({
         filter: ["all", ["==", ["geometry-type"], "LineString"], ["==", ["get", "selected"], 0]],
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
-          "line-color": "#6ee7b7",
-          "line-width": 3.4,
-          "line-opacity": 0.75,
-          "line-dasharray": [2, 1.3],
+          "line-color": "#38bdf8",
+          "line-width": 3.2,
+          "line-opacity": 0.65,
+          "line-dasharray": [2, 1.4],
         },
       });
       map.addLayer({
@@ -698,7 +708,7 @@ export function AssamMap({
             "match",
             ["get", "kind"],
             "alt-dest",
-            7,
+            6.5,
             10,
           ],
           "circle-color": [
@@ -708,10 +718,10 @@ export function AssamMap({
             "#ff3b30",
             "dest",
             "#28cd41",
-            "#86efac",
+            "#38bdf8",
           ],
           "circle-stroke-color": "#ffffff",
-          "circle-stroke-width": 2.4,
+          "circle-stroke-width": 2.6,
         },
       });
 
