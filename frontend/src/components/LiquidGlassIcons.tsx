@@ -104,3 +104,43 @@ export const GlassDemoIcon: React.FC<IconProps & { active?: boolean }> = ({
     <path d="M10 8.5L16 12L10 15.5V8.5Z" fill="currentColor" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
   </svg>
 );
+
+/**
+ * Original pastel-pink pixel-art medic companion SVG markup for the live "You are here" map pin
+ * (inspired by cozy retro handheld RPG hospital helpers; original artwork).
+ */
+export const PIXEL_MEDIC_COMPANION_SVG = `
+<svg width="44" height="44" viewBox="0 0 16 16" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <!-- Nurse cap -->
+  <rect x="5" y="1" width="6" height="1" fill="#1e293b"/>
+  <rect x="4" y="2" width="8" height="2" fill="#ffffff"/>
+  <rect x="3" y="2" width="1" height="2" fill="#1e293b"/>
+  <rect x="12" y="2" width="1" height="2" fill="#1e293b"/>
+  <rect x="7" y="2" width="2" height="2" fill="#ff3b30"/>
+  <rect x="6" y="2.5" width="4" height="1" fill="#ff3b30"/>
+  <!-- Cute pink tufts / ears -->
+  <rect x="2" y="5" width="2" height="2" fill="#f472b6"/>
+  <rect x="12" y="5" width="2" height="2" fill="#f472b6"/>
+  <rect x="1" y="6" width="1" height="2" fill="#ec4899"/>
+  <rect x="14" y="6" width="1" height="2" fill="#ec4899"/>
+  <!-- Round pastel-pink body -->
+  <rect x="4" y="4" width="8" height="1" fill="#fbcfe8"/>
+  <rect x="3" y="5" width="10" height="7" fill="#f9a8d4"/>
+  <rect x="4" y="12" width="8" height="2" fill="#f472b6"/>
+  <!-- Soft shading & belly pouch -->
+  <rect x="5" y="10" width="6" height="3" fill="#fdf2f8"/>
+  <rect x="6" y="10" width="4" height="2" fill="#ffffff"/>
+  <!-- Tiny glowing mint rescue badge in pouch -->
+  <rect x="7" y="10" width="2" height="2" fill="#34d399"/>
+  <!-- Eyes & rosy cheeks -->
+  <rect x="5" y="7" width="1" height="2" fill="#0f172a"/>
+  <rect x="10" y="7" width="1" height="2" fill="#0f172a"/>
+  <rect x="4" y="8" width="1" height="1" fill="#fb7185"/>
+  <rect x="11" y="8" width="1" height="1" fill="#fb7185"/>
+  <!-- Smile -->
+  <rect x="7" y="8" width="2" height="1" fill="#be185d"/>
+  <!-- Little feet -->
+  <rect x="4" y="14" width="3" height="1" fill="#db2777"/>
+  <rect x="9" y="14" width="3" height="1" fill="#db2777"/>
+</svg>`;
+

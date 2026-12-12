@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Map as MapLibreMap, type GeoJSONSource, type MapLayerMouseEvent, type StyleSpecification } from "maplibre-gl";
+import {
+  Map as MapLibreMap,
+  Marker,
+  type GeoJSONSource,
+  type MapLayerMouseEvent,
+  type StyleSpecification,
+} from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
   apiUrl,
@@ -20,6 +26,7 @@ import {
   GlassGpsIcon,
   GlassTopViewIcon,
   GlassWeatherIcon,
+  PIXEL_MEDIC_COMPANION_SVG,
 } from "./LiquidGlassIcons";
 
 export type MapViewMode = "top" | "tilt3d" | "corridor" | "world";
@@ -352,6 +359,7 @@ export function AssamMap({
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const companionMarkerRef = useRef<Marker | null>(null);
   const readyRef = useRef(false);
   const [mapReady, setMapReady] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
@@ -1014,6 +1022,8 @@ export function AssamMap({
       ro.disconnect();
       readyRef.current = false;
       setMapReady(false);
+      companionMarkerRef.current?.remove();
+      companionMarkerRef.current = null;
       map.remove();
       mapRef.current = null;
     };
@@ -1054,6 +1064,29 @@ export function AssamMap({
     const src = map.getSource("user-location") as GeoJSONSource | undefined;
     src?.setData(userLocationGeoJson);
   }, [userLocationGeoJson, mapReady]);
+
+  // In App Mode, render our adorable pastel-pink pixel medic companion right at "You are here"
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current || !isAppMode) {
+      companionMarkerRef.current?.remove();
+      companionMarkerRef.current = null;
+      return;
+    }
+    const coords: [number, number] = deviceLocation
+      ? [deviceLocation.lon, deviceLocation.lat]
+      : focusCenter;
+    if (!companionMarkerRef.current) {
+      const el = document.createElement("div");
+      el.className = "pixel-medic-pin";
+      el.innerHTML = `<div class="pixel-medic-halo"></div><div class="pixel-medic-sprite">${PIXEL_MEDIC_COMPANION_SVG}</div><span class="pixel-medic-tag">YOU ARE HERE</span>`;
+      companionMarkerRef.current = new Marker({ element: el, anchor: "bottom" })
+        .setLngLat(coords)
+        .addTo(map);
+    } else {
+      companionMarkerRef.current.setLngLat(coords);
+    }
+  }, [isAppMode, deviceLocation, focusCenter, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1400,6 +1433,13 @@ export function AssamMap({
               ✕
             </button>
           </div>
+          {isAppMode ? (
+            <div className="opal-step-strip" aria-label="Evacuation readiness steps">
+              <span className={deviceLocation ? "step-done" : "step-now"}>1. GPS</span>
+              <span className={alertActive ? "step-done" : ""}>2. Alert</span>
+              <span className={activeAlt ? "step-done" : ""}>3. Green Route</span>
+            </div>
+          ) : null}
           {routeBusy ? (
             <p>Finding fastest green routes &amp; deflecting mapped flood areas…</p>
           ) : activeAlt ? (

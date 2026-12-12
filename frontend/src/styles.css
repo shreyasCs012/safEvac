@@ -1134,3 +1134,85 @@ h1 { margin-top: 8px; font: 600 22px "Space Grotesk", sans-serif; letter-spacing
 .safevac-app-mode .map-attribution-link {
   bottom: 12px;
 }
+
+/* Opal-inspired iridescent glass rim, step strip, and pixel medic "You are here" companion (App Mode) */
+.safevac-app-mode .evac-route-card {
+  border: 1.5px solid rgba(165, 216, 255, 0.72);
+  box-shadow:
+    0 20px 54px rgba(10, 22, 48, 0.34),
+    0 0 0 1px rgba(216, 180, 254, 0.35),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.92);
+}
+.opal-step-strip {
+  display: flex;
+  gap: 6px;
+  margin: 2px 0 4px;
+}
+.opal-step-strip span {
+  flex: 1;
+  text-align: center;
+  padding: 4px 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  background: rgba(15, 23, 42, 0.07);
+  color: #475569;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+.opal-step-strip span.step-done {
+  background: linear-gradient(135deg, rgba(52, 211, 153, 0.24), rgba(56, 189, 248, 0.22));
+  color: #065f46;
+  border-color: rgba(16, 185, 129, 0.42);
+}
+.opal-step-strip span.step-now {
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.18), rgba(59, 130, 246, 0.22));
+  color: #1e3a8a;
+  border-color: rgba(99, 102, 241, 0.4);
+}
+
+.pixel-medic-pin {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  user-select: none;
+}
+.pixel-medic-halo {
+  position: absolute;
+  bottom: 14px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(244, 114, 182, 0.42) 0%, rgba(125, 211, 252, 0.24) 55%, transparent 72%);
+  animation: opal-breathe 2.4s ease-in-out infinite;
+}
+.pixel-medic-sprite {
+  position: relative;
+  z-index: 2;
+  filter: drop-shadow(0 4px 8px rgba(15, 23, 42, 0.45));
+  animation: medic-bob 1.8s ease-in-out infinite;
+}
+.pixel-medic-tag {
+  position: relative;
+  z-index: 3;
+  margin-top: -3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(240, 249, 255, 0.86));
+  border: 1px solid rgba(244, 114, 182, 0.55);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.28);
+  color: #0f172a;
+  font: 700 9px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+@keyframes medic-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes opal-breathe {
+  0%, 100% { transform: scale(0.92); opacity: 0.72; }
+  50% { transform: scale(1.18); opacity: 1; }
+}
