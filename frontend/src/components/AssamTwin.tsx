@@ -110,12 +110,11 @@ export function AssamTwin() {
   >("checking");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [manualAlert, setManualAlert] = useState<boolean | null>(null);
+  const [demoMode, setDemoMode] = useState(true);
   const [deviceLocation, setDeviceLocation] = useState<DeviceLocationPoint | null>(null);
   const [locating, setLocating] = useState(false);
   const [locationNotice, setLocationNotice] = useState("");
   const [weather, setWeather] = useState<LiveWeatherAdvisory | null>(null);
-  const [stormDrill, setStormDrill] = useState(false);
   const [guidelinesModalOpen, setGuidelinesModalOpen] = useState(false);
   const [guidelinesChecked, setGuidelinesChecked] = useState(true);
   const [guidedRouteRequest, setGuidedRouteRequest] = useState<GuidedRouteRequest | null>(null);
@@ -145,6 +144,12 @@ export function AssamTwin() {
   }, [zones]);
 
   useEffect(() => {
+    detectDeviceLocation(true);
+    // Run once on initial mount so the app automatically locks onto the civilian's device GPS.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
     const controller = new AbortController();
     Promise.all([
       getAssamStations(controller.signal),
@@ -170,6 +175,12 @@ export function AssamTwin() {
       .catch((error: Error) => setMessage(error.message));
     return () => controller.abort();
   }, [tab]);
+
+  useEffect(() => {
+    detectDeviceLocation(true);
+    // Run once on initial mount so the app automatically locks onto the civilian's device GPS.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -337,20 +348,26 @@ export function AssamTwin() {
   );
 
   useEffect(() => {
+    detectDeviceLocation(true);
+    // Run once on initial mount so the app automatically locks onto the civilian's device GPS.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
     const controller = new AbortController();
-    getLiveWeather(activeFocusLat, activeFocusLon, stormDrill, controller.signal)
+    getLiveWeather(activeFocusLat, activeFocusLon, demoMode, controller.signal)
       .then((res) => {
         setWeather(res);
-        if (res.alert_recommended) {
+        if (!demoMode && res.alert_recommended) {
           setGuidelinesModalOpen(true);
         }
       })
       .catch(() => {});
     const timer = window.setInterval(() => {
-      getLiveWeather(activeFocusLat, activeFocusLon, stormDrill)
+      getLiveWeather(activeFocusLat, activeFocusLon, demoMode)
         .then((res) => {
           setWeather(res);
-          if (res.alert_recommended) setGuidelinesModalOpen(true);
+          if (!demoMode && res.alert_recommended) setGuidelinesModalOpen(true);
         })
         .catch(() => {});
     }, 300000);
@@ -358,14 +375,13 @@ export function AssamTwin() {
       controller.abort();
       window.clearInterval(timer);
     };
-  }, [activeFocusLat, activeFocusLon, stormDrill]);
+  }, [activeFocusLat, activeFocusLon, demoMode]);
 
   const handleAcceptGuidelinesAndRoute = useCallback(() => {
     setGuidelinesModalOpen(false);
-    setManualAlert(true);
     setTab("Map");
     if (deviceLocation) {
-      triggerGuidedRoute(deviceLocation.lat, deviceLocation.lon, "Your device location");
+      triggerGuidedRoute(deviceLocation.lat, deviceLocation.lon, "Your location (Red zone)");
     } else {
       detectDeviceLocation(true);
     }
@@ -377,15 +393,14 @@ export function AssamTwin() {
   const zoneHasHazard = Boolean(activeZone && (activeZone.rp100_hazard_level ?? 0) >= 1);
   const stationHasHazard = Boolean(selected && (selected.rp100_hazard_level ?? 0) >= 1);
   const gaugeHasAlert = observedState === "warning" || observedState === "danger";
-  const weatherHasAlert = Boolean(weather?.alert_recommended || stormDrill);
-  const autoAlertActive =
-    weatherHasAlert || scenarioHasAlert || gaugeHasAlert || zoneHasHazard || stationHasHazard;
-  const alertActive = manualAlert !== null ? manualAlert : autoAlertActive;
+  const weatherHasAlert = Boolean(weather?.alert_recommended || demoMode);
+  const alertActive =
+    demoMode || weatherHasAlert || scenarioHasAlert || gaugeHasAlert || (!deviceLocation && (zoneHasHazard || stationHasHazard));
   const alertReason =
-    weatherHasAlert && weather
+    demoMode
+      ? weather?.headline ?? "Demo mode · Flood RP100/1000 red zone & green evacuation routes shown"
+      : weatherHasAlert && weather
       ? weather.headline
-      : manualAlert === true
-      ? "Simulated alert mode · showing green routes outside mapped flood (demo)"
       : scenarioHasAlert
       ? "Scenario Lab alert · showing green evacuation routes (demo)"
       : gaugeHasAlert
@@ -421,7 +436,9 @@ export function AssamTwin() {
       >
         <span className="banner-word">safEvac</span>
         <SafevacShieldIcon />
-        <span className="banner-word banner-sub">{activeZone ? activeZone.state : "India"}</span>
+        <span className="banner-word banner-sub">
+          {deviceLocation ? "Live GPS" : activeZone ? activeZone.state : "India"}
+        </span>
         <span
           className={`banner-led ${alertActive ? "alert" : apiState === "ready" && databaseState === "connected" ? "ok" : "warn"}`}
           title={`API ${apiState} · DB ${databaseState}${alertActive ? " · ALERT ACTIVE" : ""}`}
@@ -501,20 +518,19 @@ export function AssamTwin() {
             onViewChange={setMapView}
             alertActive={alertActive}
             alertReason={alertReason}
-            onToggleAlert={() => setManualAlert((cur) => (cur === null ? !autoAlertActive : !cur))}
-            deviceLocation={deviceLocation}
-            locating={locating}
-            onLocateMe={() => detectDeviceLocation(true)}
-            weather={weather}
-            onOpenWeatherAlert={() => setGuidelinesModalOpen(true)}
-            stormDrill={stormDrill}
-            onToggleStormDrill={() => {
-              setStormDrill((prev) => {
+            demoMode={demoMode}
+            onToggleDemoMode={() => {
+              setDemoMode((prev) => {
                 const next = !prev;
                 if (next) setGuidelinesModalOpen(true);
                 return next;
               });
             }}
+            deviceLocation={deviceLocation}
+            locating={locating}
+            onLocateMe={() => detectDeviceLocation(true)}
+            weather={weather}
+            onOpenWeatherAlert={() => setGuidelinesModalOpen(true)}
             guidedRouteRequest={guidedRouteRequest}
           />
         </div>
@@ -1164,11 +1180,11 @@ export function AssamTwin() {
 
       {guidelinesModalOpen && (
         <div className="flood-alert-backdrop" role="dialog" aria-modal="true" aria-label="Incoming flood weather alert and evacuation guidelines">
-          <div className={`flood-alert-modal ${weather?.alert_recommended || stormDrill ? "is-urgent" : ""}`}>
+          <div className={`flood-alert-modal ${weather?.alert_recommended || demoMode ? "is-urgent" : ""}`}>
             <div className="flood-alert-top">
               <span className={`flood-risk-badge risk-${weather?.flood_risk_level ?? "watch"}`}>
-                {stormDrill
-                  ? "STORM ALERT DRILL · EVACUATION ADVISORY"
+                {demoMode
+                  ? "DEMO MODE · INCOMING FLOOD ALERT"
                   : weather?.alert_recommended
                   ? "INCOMING FLOOD ALERT · EVACUATE SOON"
                   : `LIVE WEATHER BROADCAST · ${(weather?.flood_risk_level ?? "WATCH").toUpperCase()} RISK`}
@@ -1216,6 +1232,26 @@ export function AssamTwin() {
               </div>
             ) : null}
 
+            {weather?.historical_model?.trained_on_historical_data ? (
+              <div className="historical-model-pill">
+                <strong>
+                  HISTORICAL TRAINING BASELINE ·{" "}
+                  {weather.historical_model.historical_rows.toLocaleString()} RECORDS (
+                  {weather.historical_model.date_range ?? "2016–2024"})
+                </strong>
+                <span>
+                  {weather.historical_model.trained_models_count} verified river-stage models
+                  {weather.historical_model.best_validation_f1
+                    ? ` (best val F1 ${weather.historical_model.best_validation_f1.toFixed(3)})`
+                    : ""}
+                  {weather.historical_model.dataset_sha256_verified ? " · SHA-256 verified" : ""}
+                  {weather.historical_model.nearest_historical_station
+                    ? ` · Nearest archive gauge: ${weather.historical_model.nearest_historical_station.station_name} (${weather.historical_model.nearest_historical_station.distance_km} km, ${weather.historical_model.nearest_historical_station.warning_rate_pct}% historical warning days)`
+                    : ""}
+                </span>
+              </div>
+            ) : null}
+
             <div className="flood-guidelines-box">
               <strong>SAFETY &amp; EVACUATION GUIDELINES</strong>
               <ul>
@@ -1259,9 +1295,9 @@ export function AssamTwin() {
               </button>
               <button
                 className="flood-drill-btn"
-                onClick={() => setStormDrill((v) => !v)}
+                onClick={() => setDemoMode((v) => !v)}
               >
-                {stormDrill ? "Switch to Live Weather" : "Simulate Incoming Storm"}
+                {demoMode ? "Turn Demo Mode OFF (Live Weather)" : "Turn Demo Mode ON"}
               </button>
             </div>
 

@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+import csv
+import hashlib
 import json
 import math
 import time
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 from app.flood_hazard import FloodHazardRepository
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_DATASET_PATH = PROJECT_ROOT / "data/historical/raw/New folder/assam_station_day_24h_48h (1).csv"
+DEFAULT_REGISTRY_PATH = PROJECT_ROOT / "backend/ml/experiments/assam_river_stage/station_geography.csv"
+DEFAULT_ARTIFACT_INDEX = PROJECT_ROOT / "research/assam_river_stage/inference_artifacts/index.json"
 
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 
@@ -142,10 +150,158 @@ def assess_weather_flood_risk(
     }
 
 
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(min(1.0, math.sqrt(a)))
+
+
+class HistoricalTrainingBaseline:
+    """Loads verified historical Assam archive statistics and trained model metadata."""
+
+    def __init__(
+        self,
+        dataset_path: Path = DEFAULT_DATASET_PATH,
+        registry_path: Path = DEFAULT_REGISTRY_PATH,
+        artifact_index_path: Path = DEFAULT_ARTIFACT_INDEX,
+    ) -> None:
+        self.dataset_path = Path(dataset_path)
+        self.registry_path = Path(registry_path)
+        self.artifact_index_path = Path(artifact_index_path)
+        self._summary: dict[str, Any] | None = None
+        self._station_stats: list[dict[str, Any]] = []
+
+    def _ensure_loaded(self) -> None:
+        if self._summary is not None:
+            return
+        dataset_exists = self.dataset_path.is_file()
+        artifact_exists = self.artifact_index_path.is_file()
+        dataset_sha = (
+            hashlib.sha256(self.dataset_path.read_bytes()).hexdigest()
+            if dataset_exists
+            else None
+        )
+        artifact_index: dict[str, Any] = {}
+        if artifact_exists:
+            artifact_index = json.loads(self.artifact_index_path.read_text(encoding="utf-8"))
+        models = artifact_index.get("models") or []
+        sha_verified = bool(
+            dataset_sha
+            and artifact_index.get("dataset_sha256")
+            and dataset_sha == artifact_index.get("dataset_sha256")
+        )
+
+        # Aggregate historical warning/danger frequencies per station from the training CSV
+        counts: dict[str, dict[str, int]] = {}
+        total_rows = 0
+        min_date: str | None = None
+        max_date: str | None = None
+        if dataset_exists:
+            with self.dataset_path.open(encoding="utf-8-sig", newline="") as stream:
+                for row in csv.DictReader(stream):
+                    total_rows += 1
+                    d = (row.get("date") or "").strip()
+                    if d:
+                        if min_date is None or d < min_date:
+                            min_date = d
+                        if max_date is None or d > max_date:
+                            max_date = d
+                    code = (row.get("stationCode") or "").strip()
+                    if not code:
+                        continue
+                    bucket = counts.setdefault(code, {"rows": 0, "warn_days": 0, "danger_days": 0})
+                    bucket["rows"] += 1
+                    lmax = _safe_float(row.get("level_max"), float("nan"))
+                    warn = _safe_float(row.get("warning_level"), float("nan"))
+                    dang = _safe_float(row.get("danger_level"), float("nan"))
+                    if math.isfinite(lmax) and math.isfinite(dang) and lmax >= dang:
+                        bucket["danger_days"] += 1
+                        bucket["warn_days"] += 1
+                    elif math.isfinite(lmax) and math.isfinite(warn) and lmax >= warn:
+                        bucket["warn_days"] += 1
+
+        station_stats: list[dict[str, Any]] = []
+        if self.registry_path.is_file():
+            with self.registry_path.open(encoding="utf-8-sig", newline="") as stream:
+                for row in csv.DictReader(stream):
+                    if row.get("coordinate_verification_status") != "cross_checked_plausible":
+                        continue
+                    lat = _safe_float(row.get("latitude"), float("nan"))
+                    lon = _safe_float(row.get("longitude"), float("nan"))
+                    code = (row.get("station_code") or "").strip()
+                    if not (math.isfinite(lat) and math.isfinite(lon) and code):
+                        continue
+                    st = counts.get(code, {"rows": 0, "warn_days": 0, "danger_days": 0})
+                    n = st["rows"]
+                    station_stats.append(
+                        {
+                            "station_code": code,
+                            "station_name": row.get("station_name") or code,
+                            "lat": lat,
+                            "lon": lon,
+                            "archived_days": n,
+                            "historical_warning_days": st["warn_days"],
+                            "historical_danger_days": st["danger_days"],
+                            "warning_rate_pct": round((100.0 * st["warn_days"] / n), 2) if n else 0.0,
+                            "danger_rate_pct": round((100.0 * st["danger_days"] / n), 2) if n else 0.0,
+                        }
+                    )
+
+        best_val_f1 = max(
+            (_safe_float(m.get("validation_f1"), 0.0) for m in models),
+            default=0.0,
+        )
+        self._station_stats = station_stats
+        self._summary = {
+            "trained_on_historical_data": bool(dataset_exists and len(models) > 0),
+            "dataset_sha256_verified": sha_verified,
+            "historical_rows": total_rows,
+            "historical_stations": len(counts),
+            "date_range": f"{min_date} to {max_date}" if min_date and max_date else None,
+            "trained_models_count": len(models),
+            "model_type": artifact_index.get("model_type"),
+            "best_validation_f1": round(best_val_f1, 4) if best_val_f1 else None,
+        }
+
+    def context_for(self, lat: float, lon: float, max_km: float = 60.0) -> dict[str, Any]:
+        self._ensure_loaded()
+        base = dict(self._summary or {})
+        nearest: dict[str, Any] | None = None
+        best_dist = float("inf")
+        for st in self._station_stats:
+            d_km = _haversine_km(lat, lon, st["lat"], st["lon"])
+            if d_km < best_dist:
+                best_dist = d_km
+                nearest = st
+        if nearest and best_dist <= max_km:
+            base["nearest_historical_station"] = {
+                "station_code": nearest["station_code"],
+                "station_name": nearest["station_name"],
+                "distance_km": round(best_dist, 1),
+                "archived_days": nearest["archived_days"],
+                "historical_warning_days": nearest["historical_warning_days"],
+                "historical_danger_days": nearest["historical_danger_days"],
+                "warning_rate_pct": nearest["warning_rate_pct"],
+                "danger_rate_pct": nearest["danger_rate_pct"],
+            }
+        else:
+            base["nearest_historical_station"] = None
+        return base
+
+
 class LiveWeatherService:
-    def __init__(self, hazard_repo: FloodHazardRepository, cache_ttl_s: float = 300.0) -> None:
+    def __init__(
+        self,
+        hazard_repo: FloodHazardRepository,
+        cache_ttl_s: float = 300.0,
+        historical_baseline: HistoricalTrainingBaseline | None = None,
+    ) -> None:
         self.hazard_repo = hazard_repo
         self.cache_ttl_s = cache_ttl_s
+        self.historical_baseline = historical_baseline or HistoricalTrainingBaseline()
         self._cache: dict[tuple[float, float], tuple[float, dict[str, Any]]] = {}
 
     def _fetch_open_meteo(self, lat: float, lon: float) -> dict[str, Any]:
@@ -183,6 +339,7 @@ class LiveWeatherService:
         simulate_storm: bool = False,
     ) -> dict[str, Any]:
         center_h, nearby_h = _nearby_rp100(self.hazard_repo, lat, lon)
+        historical_model = self.historical_baseline.context_for(lat, lon)
 
         if simulate_storm:
             next_6h = 38.5
@@ -224,6 +381,7 @@ class LiveWeatherService:
                 },
                 "rp100_center_level": center_h,
                 "rp100_nearby_level": nearby_h,
+                "historical_model": historical_model,
                 **assessment,
                 "guidelines": EVACUATION_GUIDELINES,
                 "source": "Simulated storm drill (demo test) + JRC CEMS-GloFAS RP100",
@@ -241,6 +399,7 @@ class LiveWeatherService:
                 "lon": round(lon, 5),
                 "rp100_center_level": center_h,
                 "rp100_nearby_level": nearby_h,
+                "historical_model": historical_model,
                 "flood_risk_level": "watch" if nearby_h >= 1 else "low",
                 "alert_recommended": False,
                 "headline": "Live weather feed temporarily unreachable",
@@ -312,6 +471,7 @@ class LiveWeatherService:
             },
             "rp100_center_level": center_h,
             "rp100_nearby_level": nearby_h,
+            "historical_model": historical_model,
             **assessment,
             "guidelines": EVACUATION_GUIDELINES,
             "source": "Open-Meteo live weather broadcast (ECMWF/GFS) + JRC CEMS-GloFAS RP100",

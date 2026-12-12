@@ -43,3 +43,9 @@ def test_weather_endpoint_simulated_storm_drill() -> None:
     assert body["alert_recommended"] is True
     assert body["flood_risk_level"] == "high"
     assert len(body["guidelines"]) >= 3
+    hm = body["historical_model"]
+    assert hm["trained_on_historical_data"] is True
+    assert hm["dataset_sha256_verified"] is True
+    assert hm["historical_rows"] > 90000
+    assert hm["trained_models_count"] == 4
+    assert hm["nearest_historical_station"] is not None
