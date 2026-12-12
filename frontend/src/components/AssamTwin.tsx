@@ -103,6 +103,7 @@ export function AssamTwin() {
   >("checking");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [manualAlert, setManualAlert] = useState<boolean | null>(null);
 
   const selected = stations.find((station) => station.station_code === selectedCode) ?? null;
   const latest = history.at(-1) ?? null;
@@ -256,8 +257,25 @@ export function AssamTwin() {
   };
 
   const activeZone = zones.find((z) => z.id === selectedZoneId) ?? null;
+  const scenarioHasAlert = Boolean(
+    scenarioResult?.rows.some((r) => r.status === "warning" || r.status === "danger")
+  );
+  const zoneHasHazard = Boolean(activeZone && (activeZone.rp100_hazard_level ?? 0) >= 1);
+  const gaugeHasAlert = observedState === "warning" || observedState === "danger";
+  const autoAlertActive = scenarioHasAlert || gaugeHasAlert || zoneHasHazard;
+  const alertActive = manualAlert !== null ? manualAlert : autoAlertActive;
+  const alertReason =
+    manualAlert === true
+      ? "Simulated alert mode · showing green routes outside mapped flood (demo)"
+      : scenarioHasAlert
+      ? "Scenario Lab alert · showing green evacuation routes (demo)"
+      : gaugeHasAlert
+      ? `Archived ${observedState.toUpperCase()} status at ${selected?.station_name ?? "station"}`
+      : activeZone && zoneHasHazard
+      ? `RP100 flood hazard mapped near ${activeZone.name}`
+      : "";
   const drawerOpen = tab !== "Map";
-  const tickerText = `SAFEVAC INDIA FLOOD RESEARCH · API: ${apiState.toUpperCase()} · DB: ${databaseState.replace("_", " ").toUpperCase()} · ZONE: ${activeZone ? `${activeZone.state.toUpperCase()} — ${activeZone.name.toUpperCase()}` : selected?.station_name?.toUpperCase() ?? "INDIA"} · JRC CEMS-GLOFAS RP100 · NO LIVE GAUGE FEED · EVACUATION ROUTES ARE DEMO, NOT OFFICIAL GUIDANCE ·`;
+  const tickerText = `SAFEVAC INDIA FLOOD RESEARCH · API: ${apiState.toUpperCase()} · DB: ${databaseState.replace("_", " ").toUpperCase()}${alertActive ? " · ALERT: GREEN EVACUATION ROUTES SHOWN (DEMO)" : ""} · ZONE: ${activeZone ? `${activeZone.state.toUpperCase()} — ${activeZone.name.toUpperCase()}` : selected?.station_name?.toUpperCase() ?? "INDIA"} · JRC CEMS-GLOFAS RP100 · NO LIVE GAUGE FEED · EVACUATION ROUTES ARE DEMO, NOT OFFICIAL GUIDANCE ·`;
 
   return (
     <main className="safevac-frame">
@@ -280,8 +298,8 @@ export function AssamTwin() {
         <SafevacShieldIcon />
         <span className="banner-word banner-sub">{activeZone ? activeZone.state : "India"}</span>
         <span
-          className={`banner-led ${apiState === "ready" && databaseState === "connected" ? "ok" : "warn"}`}
-          title={`API ${apiState} · DB ${databaseState}`}
+          className={`banner-led ${alertActive ? "alert" : apiState === "ready" && databaseState === "connected" ? "ok" : "warn"}`}
+          title={`API ${apiState} · DB ${databaseState}${alertActive ? " · ALERT ACTIVE" : ""}`}
         />
       </button>
 
@@ -356,6 +374,9 @@ export function AssamTwin() {
             onSelectZone={onSelectZone}
             externalView={mapView}
             onViewChange={setMapView}
+            alertActive={alertActive}
+            alertReason={alertReason}
+            onToggleAlert={() => setManualAlert((cur) => (cur === null ? !autoAlertActive : !cur))}
           />
         </div>
 

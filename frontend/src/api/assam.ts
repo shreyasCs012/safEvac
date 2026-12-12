@@ -117,6 +117,17 @@ export type EvacuationShelter = {
   outside_mapped_flood?: boolean;
 };
 
+export type EvacuationRouteAlternative = {
+  rank: number;
+  shelter: EvacuationShelter;
+  distance_m: number;
+  estimated_time_min: number;
+  avoids_all_mapped_hazard: boolean;
+  hazard_edges_crossed: number;
+  max_hazard_level_crossed: number;
+  geojson: GeoJSON.Feature<GeoJSON.LineString>;
+};
+
 export type EvacuationRouteResult = {
   available: boolean;
   label: string;
@@ -137,6 +148,7 @@ export type EvacuationRouteResult = {
   hazard_edges_crossed?: number;
   max_hazard_level_crossed?: number;
   geojson?: GeoJSON.Feature<GeoJSON.LineString>;
+  alternatives?: EvacuationRouteAlternative[];
   attribution?: string;
 };
 
@@ -156,7 +168,7 @@ export const getAssamStations = (signal?: AbortSignal) => getJson<{ stations: As
 export const getIndiaDangerZones = (signal?: AbortSignal) => getJson<{ zones: IndiaDangerZone[]; count: number; note: string }>("/api/assam/danger-zones", signal);
 export const getAssamFloodHazard = (signal?: AbortSignal) => getJson<FloodHazardInfo>("/api/assam/flood-hazard", signal);
 export const getAssamEvacShelters = (lat: number, lon: number, signal?: AbortSignal) => getJson<{ shelters: EvacuationShelter[]; count: number; label: string; attribution: string }>(`/api/assam/evacuation/shelters?lat=${lat}&lon=${lon}&limit=80`, signal);
-export const getAssamEvacRoute = (lat: number, lon: number, signal?: AbortSignal) => getJson<EvacuationRouteResult>(`/api/assam/evacuation/route?lat=${lat}&lon=${lon}`, signal);
+export const getAssamEvacRoute = (lat: number, lon: number, signal?: AbortSignal) => getJson<EvacuationRouteResult>(`/api/assam/evacuation/route?lat=${lat}&lon=${lon}&max_routes=3`, signal);
 export const getAssamStation = (code: string, signal?: AbortSignal) => getJson<{ station: AssamStation }>(`/api/assam/stations/${encodeURIComponent(code)}`, signal);
 export const getAssamHistory = (code: string, signal?: AbortSignal) => getJson<{ station: AssamStation; records: AssamObservation[]; count: number }>(`/api/assam/stations/${encodeURIComponent(code)}/history?limit=2000`, signal);
 export const getAssamModelInfo = (signal?: AbortSignal) => getJson<AssamModelInfo>("/api/assam/model-info", signal);

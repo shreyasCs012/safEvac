@@ -511,8 +511,9 @@ def create_assam_router(
     def get_evacuation_route(
         lat: float = Query(..., ge=-85.0, le=85.0),
         lon: float = Query(..., ge=-180.0, le=180.0),
+        max_routes: int = Query(default=3, ge=1, le=5),
     ) -> dict[str, Any]:
-        return evac_router.route_to_shelter(lat, lon)
+        return evac_router.route_to_shelter(lat, lon, max_routes=max_routes)
 
     @router.get("/danger-zones")
     def get_india_danger_zones() -> dict[str, Any]:

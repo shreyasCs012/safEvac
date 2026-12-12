@@ -7,6 +7,7 @@ import {
   getAssamEvacShelters,
   getAssamFloodHazard,
   type AssamStation,
+  type EvacuationRouteAlternative,
   type EvacuationRouteResult,
   type EvacuationShelter,
   type FloodHazardInfo,
@@ -25,6 +26,9 @@ type Props = {
   onSelectZone?: (zoneId: string) => void;
   externalView?: MapViewMode;
   onViewChange?: (view: MapViewMode) => void;
+  alertActive?: boolean;
+  alertReason?: string;
+  onToggleAlert?: () => void;
 };
 
 const GUWAHATI_CENTER: [number, number] = [91.745, 26.1903];
@@ -311,10 +315,14 @@ export function AssamMap({
   onSelectZone,
   externalView,
   onViewChange,
+  alertActive = false,
+  alertReason = "",
+  onToggleAlert,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const readyRef = useRef(false);
+  const [mapReady, setMapReady] = useState(false);
   const [roadsVisible, setRoadsVisible] = useState(true);
   const [floodVisible, setFloodVisible] = useState(true);
   const [evacTapMode, setEvacTapMode] = useState(true);
@@ -324,10 +332,12 @@ export function AssamMap({
   const [floodInfo, setFloodInfo] = useState<FloodHazardInfo | null>(null);
   const [shelters, setShelters] = useState<EvacuationShelter[]>([]);
   const [routeResult, setRouteResult] = useState<EvacuationRouteResult | null>(null);
+  const [selectedAltIndex, setSelectedAltIndex] = useState(0);
   const [routeBusy, setRouteBusy] = useState(false);
   const [view, setView] = useState<MapViewMode>(externalView ?? "top");
   const evacTapRef = useRef(evacTapMode);
   evacTapRef.current = evacTapMode;
+  const lastAlertRouteKeyRef = useRef("");
   const [boundaryMessage, setBoundaryMessage] = useState(
     "Checking local Assam administrative context…"
   );
@@ -429,10 +439,57 @@ export function AssamMap({
     [shelters]
   );
 
+  const alternatives = useMemo<EvacuationRouteAlternative[]>(() => {
+    if (!routeResult?.available) return [];
+    if (routeResult.alternatives && routeResult.alternatives.length > 0) {
+      return routeResult.alternatives;
+    }
+    if (routeResult.geojson && routeResult.shelter) {
+      return [
+        {
+          rank: 1,
+          shelter: routeResult.shelter,
+          distance_m: routeResult.distance_m ?? 0,
+          estimated_time_min: routeResult.estimated_time_min ?? 0.5,
+          avoids_all_mapped_hazard: Boolean(routeResult.avoids_all_mapped_hazard),
+          hazard_edges_crossed: routeResult.hazard_edges_crossed ?? 0,
+          max_hazard_level_crossed: routeResult.max_hazard_level_crossed ?? 0,
+          geojson: routeResult.geojson,
+        },
+      ];
+    }
+    return [];
+  }, [routeResult]);
+
+  const activeAltIndex = selectedAltIndex < alternatives.length ? selectedAltIndex : 0;
+  const activeAlt = alternatives[activeAltIndex] ?? null;
+
   const routeGeoJson = useMemo<GeoJSON.FeatureCollection>(() => {
     const features: GeoJSON.Feature[] = [];
-    if (routeResult?.available && routeResult.geojson) {
-      features.push(routeResult.geojson);
+    if (routeResult?.available && alternatives.length > 0) {
+      alternatives.forEach((alt, idx) => {
+        const isSelected = idx === activeAltIndex;
+        features.push({
+          ...alt.geojson,
+          properties: {
+            ...(alt.geojson.properties ?? {}),
+            selected: isSelected ? 1 : 0,
+            rank: alt.rank,
+          },
+        });
+        features.push({
+          type: "Feature",
+          geometry: {
+            type: "Point",
+            coordinates: [alt.shelter.lon, alt.shelter.lat],
+          },
+          properties: {
+            kind: isSelected ? "dest" : "alt-dest",
+            name: alt.shelter.name,
+            rank: alt.rank,
+          },
+        });
+      });
       if (routeResult.origin) {
         features.push({
           type: "Feature",
@@ -443,22 +500,13 @@ export function AssamMap({
           properties: { kind: "origin" },
         });
       }
-      if (routeResult.shelter) {
-        features.push({
-          type: "Feature",
-          geometry: {
-            type: "Point",
-            coordinates: [routeResult.shelter.lon, routeResult.shelter.lat],
-          },
-          properties: { kind: "dest", name: routeResult.shelter.name },
-        });
-      }
     }
     return { type: "FeatureCollection", features };
-  }, [routeResult]);
+  }, [routeResult, alternatives, activeAltIndex]);
 
   const requestRoute = (lat: number, lon: number) => {
     setRouteBusy(true);
+    setSelectedAltIndex(0);
     getAssamEvacRoute(lat, lon)
       .then((res) => setRouteResult(res))
       .catch((err: Error) =>
@@ -489,6 +537,7 @@ export function AssamMap({
 
     map.once("style.load", () => {
       readyRef.current = true;
+      setMapReady(true);
       map.addSource("evac-shelters", {
         type: "geojson",
         data: sheltersGeoJson,
@@ -608,23 +657,35 @@ export function AssamMap({
         data: routeGeoJson,
       });
       map.addLayer({
+        id: "evac-route-alt",
+        type: "line",
+        source: "evac-route",
+        filter: ["all", ["==", ["geometry-type"], "LineString"], ["==", ["get", "selected"], 0]],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": "#6ee7b7",
+          "line-width": 3.4,
+          "line-opacity": 0.75,
+          "line-dasharray": [2, 1.3],
+        },
+      });
+      map.addLayer({
         id: "evac-route-casing",
         type: "line",
         source: "evac-route",
-        filter: ["==", ["geometry-type"], "LineString"],
+        filter: ["all", ["==", ["geometry-type"], "LineString"], ["==", ["get", "selected"], 1]],
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": "#04261a", "line-width": 9, "line-opacity": 0.92 },
+        paint: { "line-color": "#032612", "line-width": 9.5, "line-opacity": 0.94 },
       });
       map.addLayer({
         id: "evac-route-line",
         type: "line",
         source: "evac-route",
-        filter: ["==", ["geometry-type"], "LineString"],
+        filter: ["all", ["==", ["geometry-type"], "LineString"], ["==", ["get", "selected"], 1]],
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
-          "line-color": "#30d158",
-          "line-width": 4.8,
-          "line-dasharray": [1.8, 1.1],
+          "line-color": "#28cd41",
+          "line-width": 5.5,
         },
       });
       map.addLayer({
@@ -633,16 +694,24 @@ export function AssamMap({
         source: "evac-route",
         filter: ["==", ["geometry-type"], "Point"],
         paint: {
-          "circle-radius": 10,
+          "circle-radius": [
+            "match",
+            ["get", "kind"],
+            "alt-dest",
+            7,
+            10,
+          ],
           "circle-color": [
             "match",
             ["get", "kind"],
             "origin",
             "#ff3b30",
+            "dest",
             "#28cd41",
+            "#86efac",
           ],
           "circle-stroke-color": "#ffffff",
-          "circle-stroke-width": 2.6,
+          "circle-stroke-width": 2.4,
         },
       });
 
@@ -751,6 +820,7 @@ export function AssamMap({
     return () => {
       ro.disconnect();
       readyRef.current = false;
+      setMapReady(false);
       map.remove();
       mapRef.current = null;
     };
@@ -762,28 +832,69 @@ export function AssamMap({
     if (!map || !readyRef.current) return;
     const src = map.getSource("india-zones") as GeoJSONSource | undefined;
     src?.setData(zonesGeoJson);
-  }, [zonesGeoJson]);
+  }, [zonesGeoJson, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current) return;
     const src = map.getSource("assam-stations") as GeoJSONSource | undefined;
     src?.setData(stationsGeoJson);
-  }, [stationsGeoJson]);
+  }, [stationsGeoJson, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current) return;
     const src = map.getSource("evac-shelters") as GeoJSONSource | undefined;
     src?.setData(sheltersGeoJson);
-  }, [sheltersGeoJson]);
+  }, [sheltersGeoJson, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current) return;
     const src = map.getSource("evac-route") as GeoJSONSource | undefined;
     src?.setData(routeGeoJson);
-  }, [routeGeoJson]);
+  }, [routeGeoJson, mapReady]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current || !activeAlt) return;
+    const coords = activeAlt.geojson.geometry.coordinates;
+    if (!coords.length) return;
+    let minLon = coords[0][0];
+    let maxLon = coords[0][0];
+    let minLat = coords[0][1];
+    let maxLat = coords[0][1];
+    for (const [lon, lat] of coords) {
+      if (lon < minLon) minLon = lon;
+      if (lon > maxLon) maxLon = lon;
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+    }
+    const pad = 0.0012;
+    map.fitBounds(
+      [
+        [minLon - pad, minLat - pad],
+        [maxLon + pad, maxLat + pad],
+      ],
+      {
+        padding: { top: 155, left: 68, right: 24, bottom: 235 },
+        maxZoom: 16.0,
+        duration: 850,
+      }
+    );
+  }, [activeAlt, mapReady]);
+
+  useEffect(() => {
+    if (!alertActive) {
+      lastAlertRouteKeyRef.current = "";
+      return;
+    }
+    const key = `${focusCenter[0].toFixed(4)},${focusCenter[1].toFixed(4)}`;
+    if (lastAlertRouteKeyRef.current === key) return;
+    lastAlertRouteKeyRef.current = key;
+    requestRoute(focusCenter[1], focusCenter[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alertActive, focusCenter]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -974,6 +1085,15 @@ export function AssamMap({
         >
           Route demo
         </button>
+        {onToggleAlert ? (
+          <button
+            className={alertActive ? "alert-btn-active" : "roads-toggle"}
+            onClick={onToggleAlert}
+            title="Simulate alert mode — automatically displays green evacuation routes to relatively safer spaces"
+          >
+            {alertActive ? "● Alert ON" : "Test alert"}
+          </button>
+        ) : null}
         <button
           className={legendOpen ? "active roads-toggle" : "roads-toggle"}
           onClick={() => setLegendOpen((v) => !v)}
@@ -1032,8 +1152,14 @@ export function AssamMap({
         </div>
       )}
       <span className="map-context-note">{boundaryMessage}</span>
-      {(routeBusy || routeResult) && (
-        <div className="evac-route-card" role="status">
+      {(alertActive || routeBusy || routeResult) && (
+        <div className={`evac-route-card ${alertActive ? "is-alert" : ""}`} role="status">
+          {alertActive ? (
+            <div className="evac-alert-pill">
+              <strong>FLOOD ALERT ACTIVE · GREEN EVACUATION ROUTE</strong>
+              <span>{alertReason || "Showing routes outside mapped flood cells"}</span>
+            </div>
+          ) : null}
           <div className="evac-route-head">
             <span className="evac-demo-badge">DEMO · NOT OFFICIAL EVACUATION GUIDANCE</span>
             <button
@@ -1045,21 +1171,38 @@ export function AssamMap({
             </button>
           </div>
           {routeBusy ? (
-            <p>Optimizing time &amp; deflecting mapped flood areas…</p>
-          ) : routeResult?.available && routeResult.shelter ? (
+            <p>Finding fastest green routes &amp; deflecting mapped flood areas…</p>
+          ) : activeAlt ? (
             <>
               <strong>
-                Red origin → {routeResult.shelter.name} ({routeResult.shelter.category})
+                Red zone → {activeAlt.shelter.name} ({activeAlt.shelter.category})
               </strong>
               <span>
-                ~{routeResult.estimated_time_min ?? 1} min ({routeResult.distance_m} m) ·{" "}
-                {routeResult.avoids_all_mapped_hazard
+                ~{activeAlt.estimated_time_min} min ({activeAlt.distance_m} m) ·{" "}
+                {activeAlt.avoids_all_mapped_hazard
                   ? "Deflects every mapped RP100 flood cell"
-                  : `Exits mapped flood (${routeResult.hazard_edges_crossed} wet segment(s)) then deflects hazard`}
+                  : `Exits mapped flood (${activeAlt.hazard_edges_crossed} wet segment(s)) then deflects hazard`}
               </span>
+              {alternatives.length > 1 ? (
+                <div className="evac-alt-list" aria-label="Evacuation route possibilities">
+                  {alternatives.map((alt, idx) => (
+                    <button
+                      key={`${alt.rank}-${alt.shelter.name}`}
+                      className={`evac-alt-btn ${idx === activeAltIndex ? "active" : ""}`}
+                      onClick={() => setSelectedAltIndex(idx)}
+                      title={`${alt.shelter.name} (${alt.shelter.category})`}
+                    >
+                      <span>#{alt.rank} {alt.shelter.name}</span>
+                      <small>~{alt.estimated_time_min}m · {alt.avoids_all_mapped_hazard ? "Dry" : "Exit wet"}</small>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </>
+          ) : routeResult ? (
+            <p>{routeResult.message ?? "No evacuation route found for that point."}</p>
           ) : (
-            <p>{routeResult?.message ?? "No evacuation route found for that point."}</p>
+            <p>Preparing green evacuation route options…</p>
           )}
         </div>
       )}

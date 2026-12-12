@@ -410,37 +410,46 @@ class EvacuationRouter:
         return hits[0] if hits else None
 
     @staticmethod
-    def _dijkstra(
+    def _dijkstra_multi(
         adj: dict[tuple[int, int], list[tuple[Any, ...]]],
         start: tuple[int, int],
         targets: dict[tuple[int, int], list[dict[str, Any]]],
         *,
         strict_dry: bool,
-    ) -> tuple[list[tuple[int, int]], dict[str, Any], float, int, int] | None:
+        max_routes: int = 3,
+    ) -> list[tuple[list[tuple[int, int]], dict[str, Any], float, int, int]]:
         pq: list[tuple[float, tuple[int, int]]] = [(0.0, start)]
         best_cost: dict[tuple[int, int], float] = {start: 0.0}
         prev: dict[tuple[int, int], tuple[int, int] | None] = {start: None}
         edge_haz: dict[tuple[int, int], int] = {start: 0}
+        found: list[tuple[list[tuple[int, int]], dict[str, Any], float, int, int]] = []
+        seen_names: set[str] = set()
 
         while pq:
             cost, u = heapq.heappop(pq)
             if cost > best_cost.get(u, float("inf")):
                 continue
             if u in targets and u != start:
-                path = []
-                cur: tuple[int, int] | None = u
-                haz_edges = 0
-                max_haz = 0
-                while cur is not None:
-                    path.append(cur)
-                    eh = edge_haz.get(cur, 0)
-                    if eh > 0:
-                        haz_edges += 1
-                    if eh > max_haz:
-                        max_haz = eh
-                    cur = prev[cur]
-                path.reverse()
-                return path, targets[u][0], cost, haz_edges, max_haz
+                sh = targets[u][0]
+                sh_key = str(sh.get("name", "")).strip().lower()
+                if sh_key not in seen_names:
+                    seen_names.add(sh_key)
+                    path = []
+                    cur: tuple[int, int] | None = u
+                    haz_edges = 0
+                    max_haz = 0
+                    while cur is not None:
+                        path.append(cur)
+                        eh = edge_haz.get(cur, 0)
+                        if eh > 0:
+                            haz_edges += 1
+                        if eh > max_haz:
+                            max_haz = eh
+                        cur = prev[cur]
+                    path.reverse()
+                    found.append((path, sh, cost, haz_edges, max_haz))
+                    if len(found) >= max_routes:
+                        return found
             for edge in adj.get(u, ()):
                 if len(edge) == 4:
                     v, _dist, travel_sec, eh = edge
@@ -456,9 +465,69 @@ class EvacuationRouter:
                     prev[v] = u
                     edge_haz[v] = eh
                     heapq.heappush(pq, (nc, v))
-        return None
+        return found
 
-    def route_to_shelter(self, lat: float, lon: float) -> dict[str, Any]:
+    @staticmethod
+    def _dijkstra(
+        adj: dict[tuple[int, int], list[tuple[Any, ...]]],
+        start: tuple[int, int],
+        targets: dict[tuple[int, int], list[dict[str, Any]]],
+        *,
+        strict_dry: bool,
+    ) -> tuple[list[tuple[int, int]], dict[str, Any], float, int, int] | None:
+        hits = EvacuationRouter._dijkstra_multi(adj, start, targets, strict_dry=strict_dry, max_routes=1)
+        return hits[0] if hits else None
+
+    @staticmethod
+    def _build_route_option(
+        nodes: dict[tuple[int, int], tuple[float, float]],
+        adj: dict[tuple[int, int], list[tuple[Any, ...]]],
+        path_nodes: list[tuple[int, int]],
+        shelter: dict[str, Any],
+        haz_edges: int,
+        max_haz: int,
+        rank: int,
+    ) -> dict[str, Any]:
+        coords = [[nodes[k][1], nodes[k][0]] for k in path_nodes]
+        distance_m = sum(
+            haversine_m(nodes[path_nodes[i]][0], nodes[path_nodes[i]][1], nodes[path_nodes[i + 1]][0], nodes[path_nodes[i + 1]][1])
+            for i in range(len(path_nodes) - 1)
+        )
+        est_seconds = 0.0
+        for i in range(len(path_nodes) - 1):
+            u, v = path_nodes[i], path_nodes[i + 1]
+            edge = next((e for e in adj.get(u, ()) if e[0] == v), None)
+            if edge and len(edge) == 4:
+                est_seconds += edge[2]
+            else:
+                est_seconds += haversine_m(nodes[u][0], nodes[u][1], nodes[v][0], nodes[v][1]) / 6.0
+        est_minutes = max(0.5, round(est_seconds / 60.0, 1))
+        return {
+            "rank": rank,
+            "shelter": shelter,
+            "distance_m": round(distance_m, 1),
+            "estimated_time_min": est_minutes,
+            "avoids_all_mapped_hazard": haz_edges == 0 and (shelter.get("hazard_level") or 0) == 0,
+            "hazard_edges_crossed": haz_edges,
+            "max_hazard_level_crossed": max_haz,
+            "geojson": {
+                "type": "Feature",
+                "properties": {
+                    "rank": rank,
+                    "label": "demo, not official evacuation guidance",
+                    "shelter_name": shelter["name"],
+                    "shelter_category": shelter["category"],
+                    "distance_m": round(distance_m, 1),
+                    "estimated_time_min": est_minutes,
+                },
+                "geometry": {
+                    "type": "LineString",
+                    "coordinates": coords,
+                },
+            },
+        }
+
+    def route_to_shelter(self, lat: float, lon: float, *, max_routes: int = 3) -> dict[str, Any]:
         tx, ty = _tile_xy_for_latlon(lat, lon, 14)
         graph = self._build_region_graph(tx, ty)
         nodes = graph["nodes"]
@@ -498,20 +567,32 @@ class EvacuationRouter:
 
         targets = dry_targets or fallback_dry_targets or all_targets
         start_node, snap_dist = start_candidates[0]
-        result = None
-        for cand_node, cand_dist in start_candidates:
-            res = self._dijkstra(adj, cand_node, targets, strict_dry=True)
-            if res is not None:
-                start_node, snap_dist, result = cand_node, cand_dist, res
-                break
-        if result is None:
-            for cand_node, cand_dist in start_candidates:
-                res = self._dijkstra(adj, cand_node, targets, strict_dry=False)
-                if res is not None:
-                    start_node, snap_dist, result = cand_node, cand_dist, res
-                    break
+        raw_hits: list[tuple[list[tuple[int, int]], dict[str, Any], float, int, int]] = []
+        seen_names: set[str] = set()
 
-        if result is None:
+        for strict_flag in (True, False):
+            for cand_node, cand_dist in start_candidates:
+                res = self._dijkstra_multi(adj, cand_node, targets, strict_dry=strict_flag, max_routes=max_routes)
+                if not res:
+                    continue
+                if not raw_hits:
+                    start_node, snap_dist = cand_node, cand_dist
+                for item in res:
+                    sh_key = str(item[1].get("name", "")).strip().lower()
+                    if sh_key not in seen_names:
+                        seen_names.add(sh_key)
+                        raw_hits.append(item)
+                        if len(raw_hits) >= max_routes:
+                            break
+                if raw_hits and len(raw_hits) >= max_routes:
+                    break
+                # Once we have routes from the closest viable component, stop scanning further snap nodes
+                if raw_hits:
+                    break
+            if len(raw_hits) >= max_routes:
+                break
+
+        if not raw_hits:
             return {
                 "available": False,
                 "label": "demo, not official evacuation guidance",
@@ -519,22 +600,11 @@ class EvacuationRouter:
                 "message": "No connected OpenStreetMap road path found to a nearby shelter.",
             }
 
-        path_nodes, shelter, total_cost, haz_edges, max_haz = result
-        coords = [[nodes[k][1], nodes[k][0]] for k in path_nodes]
-        distance_m = sum(
-            haversine_m(nodes[path_nodes[i]][0], nodes[path_nodes[i]][1], nodes[path_nodes[i + 1]][0], nodes[path_nodes[i + 1]][1])
-            for i in range(len(path_nodes) - 1)
-        )
-        # Recompute unpenalized travel time along chosen path
-        est_seconds = 0.0
-        for i in range(len(path_nodes) - 1):
-            u, v = path_nodes[i], path_nodes[i + 1]
-            edge = next((e for e in adj.get(u, ()) if e[0] == v), None)
-            if edge and len(edge) == 4:
-                est_seconds += edge[2]
-            else:
-                est_seconds += haversine_m(nodes[u][0], nodes[u][1], nodes[v][0], nodes[v][1]) / 6.0
-        est_minutes = max(0.5, round(est_seconds / 60.0, 1))
+        alternatives = [
+            self._build_route_option(nodes, adj, path_nodes, shelter, haz_edges, max_haz, idx + 1)
+            for idx, (path_nodes, shelter, _total_cost, haz_edges, max_haz) in enumerate(raw_hits)
+        ]
+        primary = alternatives[0]
         start_haz = self.flood_hazard.hazard_level_at(lat, lon)
 
         return {
@@ -548,25 +618,13 @@ class EvacuationRouter:
                 "snap_distance_m": round(snap_dist, 1),
                 "hazard_level": start_haz,
             },
-            "shelter": shelter,
-            "distance_m": round(distance_m, 1),
-            "estimated_time_min": est_minutes,
-            "avoids_all_mapped_hazard": haz_edges == 0 and (shelter.get("hazard_level") or 0) == 0,
-            "hazard_edges_crossed": haz_edges,
-            "max_hazard_level_crossed": max_haz,
-            "geojson": {
-                "type": "Feature",
-                "properties": {
-                    "label": "demo, not official evacuation guidance",
-                    "shelter_name": shelter["name"],
-                    "shelter_category": shelter["category"],
-                    "distance_m": round(distance_m, 1),
-                    "estimated_time_min": est_minutes,
-                },
-                "geometry": {
-                    "type": "LineString",
-                    "coordinates": coords,
-                },
-            },
+            "shelter": primary["shelter"],
+            "distance_m": primary["distance_m"],
+            "estimated_time_min": primary["estimated_time_min"],
+            "avoids_all_mapped_hazard": primary["avoids_all_mapped_hazard"],
+            "hazard_edges_crossed": primary["hazard_edges_crossed"],
+            "max_hazard_level_crossed": primary["max_hazard_level_crossed"],
+            "geojson": primary["geojson"],
+            "alternatives": alternatives,
             "attribution": "OpenStreetMap roads & shelters via OpenFreeMap (ODbL); flood hazard via JRC CEMS-GloFAS RP100",
         }
