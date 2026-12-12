@@ -184,17 +184,52 @@ export function interpolateAlongRoute(
   return { coord: [last[0], last[1]], travelledM: totalM, totalM };
 }
 
-export function speakInstruction(text: string): void {
+function pickFriendlyCompanionVoice(): SpeechSynthesisVoice | null {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices.length) return null;
+  const preferred = [
+    /google.*english.*india/i,
+    /neerja|heera|zira|samantha|aria|jenny|karen|tessa|victoria|google uk english female|google us english/i,
+    /female/i,
+    /en[-_](IN|GB|US)/i,
+  ];
+  for (const pat of preferred) {
+    const match = voices.find((v) => pat.test(v.name) || pat.test(v.lang));
+    if (match) return match;
+  }
+  return voices.find((v) => v.lang.toLowerCase().startsWith("en")) ?? voices[0];
+}
+
+export function speakInstruction(
+  text: string,
+  opts?: {
+    characterStyle?: boolean;
+    onStart?: () => void;
+    onEnd?: () => void;
+  }
+): void {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   try {
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "en-IN";
-    utter.rate = 1.02;
-    utter.pitch = 1.0;
+    const voice = pickFriendlyCompanionVoice();
+    if (voice) utter.voice = voice;
+    utter.lang = voice?.lang || "en-IN";
+    if (opts?.characterStyle) {
+      // Cheerful, warm companion tone for the pixel medic character
+      utter.pitch = 1.24;
+      utter.rate = 1.04;
+    } else {
+      utter.rate = 1.02;
+      utter.pitch = 1.0;
+    }
+    utter.onstart = () => opts?.onStart?.();
+    utter.onend = () => opts?.onEnd?.();
+    utter.onerror = () => opts?.onEnd?.();
     window.speechSynthesis.speak(utter);
   } catch {
-    // Ignore speech synthesis errors on restricted devices
+    opts?.onEnd?.();
   }
 }
 

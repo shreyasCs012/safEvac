@@ -384,6 +384,8 @@ export function AssamMap({
   const [simRunning, setSimRunning] = useState(false);
   const [simProgress, setSimProgress] = useState(0);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [characterSpeaking, setCharacterSpeaking] = useState(false);
+  const [characterBubbleText, setCharacterBubbleText] = useState("");
   const [showMapInstructions, setShowMapInstructions] = useState(true);
   const [appSheetExpanded, setAppSheetExpanded] = useState(false);
   const [view, setView] = useState<MapViewMode>(externalView ?? "top");
@@ -1202,13 +1204,26 @@ export function AssamMap({
     return () => window.cancelAnimationFrame(rafId);
   }, [simRunning, activeAlt]);
 
+  const speakAsCompanion = (rawInstruction: string, shelterName?: string) => {
+    const clean = shelterName && !rawInstruction.toLowerCase().includes(shelterName.toLowerCase())
+      ? `${rawInstruction} toward ${shelterName}.`
+      : rawInstruction;
+    setCharacterBubbleText(clean);
+    speakInstruction(clean, {
+      characterStyle: isAppMode,
+      onStart: () => setCharacterSpeaking(true),
+      onEnd: () => setCharacterSpeaking(false),
+    });
+  };
+
   // Voice turn-by-turn announcements when Voice ON is enabled
   useEffect(() => {
     if (!voiceEnabled || !simState?.currentStep) return;
     const idx = simState.currentStep.index;
     if (idx === lastSpokenStepRef.current) return;
     lastSpokenStepRef.current = idx;
-    speakInstruction(simState.currentStep.instruction);
+    speakAsCompanion(simState.currentStep.instruction, activeAlt?.shelter.name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [voiceEnabled, simState]);
 
   useEffect(() => {
@@ -1218,7 +1233,8 @@ export function AssamMap({
     };
   }, []);
 
-  // In App Mode, render our clean pastel-pink pixel medic companion at live GPS (no "YOU ARE HERE" text)
+  // In App Mode, render our clean pastel-pink pixel medic companion at live GPS (NO "you are here" text).
+  // Tapping the character makes it cheerfully speak the next direction with a floating speech bubble!
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current || !isAppMode || !deviceLocation) {
@@ -1230,14 +1246,38 @@ export function AssamMap({
     if (!companionMarkerRef.current) {
       const el = document.createElement("div");
       el.className = "pixel-medic-pin";
-      el.innerHTML = `<div class="pixel-medic-halo"></div><div class="pixel-medic-sprite">${PIXEL_MEDIC_COMPANION_SVG}</div>`;
+      el.title = "Tap your guide to hear directions";
+      el.innerHTML = `<div class="pixel-medic-bubble" style="display:none"></div><div class="pixel-medic-halo"></div><div class="pixel-medic-sprite">${PIXEL_MEDIC_COMPANION_SVG}</div>`;
       companionMarkerRef.current = new Marker({ element: el, anchor: "bottom" })
         .setLngLat(coords)
         .addTo(map);
     } else {
       companionMarkerRef.current.setLngLat(coords);
     }
-  }, [isAppMode, deviceLocation, mapReady]);
+    const el = companionMarkerRef.current.getElement();
+    el.classList.toggle("is-talking", characterSpeaking);
+    const bubble = el.querySelector(".pixel-medic-bubble") as HTMLDivElement | null;
+    if (bubble) {
+      const text = characterBubbleText || (voiceEnabled ? simState?.currentStep?.instruction ?? "" : "");
+      if (text && (characterSpeaking || voiceEnabled)) {
+        bubble.textContent = text;
+        bubble.style.display = "block";
+      } else {
+        bubble.style.display = "none";
+      }
+    }
+    el.onclick = (ev) => {
+      ev.stopPropagation();
+      const line =
+        simState?.currentStep?.instruction ??
+        (activeAlt
+          ? `Optimised shelter is ${activeAlt.shelter.name}, about ${activeAlt.estimated_time_min} minutes away.`
+          : "Tap any shelter below or any spot on the map and I will guide you there!");
+      setVoiceEnabled(true);
+      speakAsCompanion(line, activeAlt?.shelter.name);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAppMode, deviceLocation, mapReady, characterSpeaking, characterBubbleText, voiceEnabled, simState, activeAlt]);
 
   // Smoothly center on GPS ONLY on initial App lock or explicit GPS button tap — never pull user back while browsing!
   useEffect(() => {
@@ -1500,10 +1540,10 @@ export function AssamMap({
             </button>
           ) : null}
 
-          {/* Going / QClay-inspired Peek ↔ Expand Liquid Glass Bottom Sheet (Civilian & Property-Site View) */}
+          {/* Going / QClay-inspired Liquid Glass Peek ↔ Expand Bottom Sheet (Civilian & Property-Site View) */}
           <section
-            className={`app-bottom-sheet ${appSheetExpanded ? "is-expanded" : ""}`}
-            aria-label="Flood zone and shelter route details"
+            className={`app-bottom-sheet liquid-glass-sheet ${appSheetExpanded ? "is-expanded" : ""}`}
+            aria-label="Optimised shelter and destination picker"
           >
             <button
               className="app-sheet-handle-btn"
@@ -1515,17 +1555,17 @@ export function AssamMap({
 
             <div className="app-sheet-primary-row">
               <button
-                className="app-route-pill"
+                className="app-route-pill liquid-glass-pill-inner"
                 onClick={() => setAppSheetExpanded((e) => !e)}
               >
                 <span className={`app-route-dot ${alertActive ? "is-alert" : ""}`} />
                 <span className="app-route-pill-text">
                   <strong>
                     {routeBusy
-                      ? "Finding safest shelter route…"
+                      ? "Finding optimised shelter…"
                       : activeAlt
-                      ? `${activeAlt.shelter.name}`
-                      : "Browse any area or tap for shelter route"}
+                      ? `${activeAltIndex === 0 ? "★ Optimised · " : ""}${activeAlt.shelter.name}`
+                      : "Browse map or choose a shelter"}
                   </strong>
                   <small>
                     {activeAlt
@@ -1534,7 +1574,7 @@ export function AssamMap({
                             ? ` · ${weather.vehicle_advisory.tier === "extreme" ? "4x4 / Boat" : weather.vehicle_advisory.tier === "high" ? "SUV / Bus" : weather.vehicle_advisory.tier === "moderate" ? "Car / SUV" : "Walk / Car"}`
                             : ""
                         }`
-                      : "Red/Amber = RP100 flood-prone · Tap any site to check route"}
+                      : "Tap Evac route or tap any site on the map"}
                   </small>
                 </span>
                 <span className="app-route-chevron">{appSheetExpanded ? "⌄" : "⌃"}</span>
@@ -1545,40 +1585,86 @@ export function AssamMap({
                 onClick={() => {
                   setVoiceEnabled((v) => {
                     const next = !v;
-                    if (next && simState?.currentStep) {
-                      lastSpokenStepRef.current = simState.currentStep.index;
-                      speakInstruction(simState.currentStep.instruction);
-                    } else if (!next) {
+                    if (next) {
+                      const line =
+                        simState?.currentStep?.instruction ??
+                        (activeAlt
+                          ? `Optimised destination is ${activeAlt.shelter.name}, about ${activeAlt.estimated_time_min} minutes away.`
+                          : "Choose a destination below or tap the map and I will guide you!");
+                      lastSpokenStepRef.current = simState?.currentStep?.index ?? -1;
+                      speakAsCompanion(line, activeAlt?.shelter.name);
+                    } else {
+                      setCharacterSpeaking(false);
+                      setCharacterBubbleText("");
                       stopSpeech();
                     }
                     return next;
                   });
                 }}
-                title="Toggle spoken turn-by-turn navigation voice"
-                aria-label={voiceEnabled ? "Mute voice navigation" : "Enable voice navigation"}
+                title="Have the pixel guide speak turn-by-turn directions"
+                aria-label={voiceEnabled ? "Mute guide voice" : "Hear guide voice"}
               >
                 <GlassSpeakerIcon size={19} muted={!voiceEnabled} />
               </button>
             </div>
 
+            {/* Destination chooser: shows optimised #1 shelter + alternatives so user picks where to travel */}
+            {alternatives.length > 0 ? (
+              <div className="app-dest-picker" aria-label="Choose destination to travel to">
+                {alternatives.map((alt, idx) => (
+                  <button
+                    key={`${alt.rank}-${alt.shelter.name}`}
+                    className={`app-dest-chip ${idx === activeAltIndex ? "is-selected" : ""}`}
+                    onClick={() => {
+                      setSelectedAltIndex(idx);
+                      lastSpokenStepRef.current = -1;
+                      if (voiceEnabled) {
+                        speakAsCompanion(
+                          `Route updated to ${alt.shelter.name}, about ${alt.estimated_time_min} minutes away.`,
+                          alt.shelter.name
+                        );
+                      }
+                    }}
+                  >
+                    <strong>
+                      {idx === 0 ? "★ " : `#${alt.rank} `}
+                      {alt.shelter.name}
+                    </strong>
+                    <small>
+                      ~{alt.estimated_time_min}m · {alt.shelter.category}
+                    </small>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            {/* Clean Liquid Glass action row: Top view, 3D view, Evac route, Live Weather */}
             <div className="app-sheet-chips">
+              <button
+                className={`app-chip ${view === "top" ? "is-active" : ""}`}
+                onClick={() => applyView("top")}
+              >
+                <GlassTopViewIcon size={15} />
+                <span>Top</span>
+              </button>
+
+              <button
+                className={`app-chip ${view === "tilt3d" ? "is-active" : ""}`}
+                onClick={() => applyView("tilt3d")}
+              >
+                <Glass3dIcon size={15} />
+                <span>3D</span>
+              </button>
+
               {onRouteFromGps ? (
                 <button
                   className={`app-chip ${activeAlt ? "is-active" : ""}`}
                   onClick={onRouteFromGps}
                 >
                   <span className="app-chip-dot green" />
-                  <span>Evac route</span>
+                  <span>Optimised route</span>
                 </button>
               ) : null}
-
-              <button
-                className={`app-chip ${view === "tilt3d" ? "is-active" : ""}`}
-                onClick={() => applyView(view === "tilt3d" ? "top" : "tilt3d")}
-              >
-                {view === "tilt3d" ? <GlassTopViewIcon size={15} /> : <Glass3dIcon size={15} />}
-                <span>{view === "tilt3d" ? "Top view" : "3D sites"}</span>
-              </button>
 
               {onOpenWeatherAlert ? (
                 <button
@@ -1588,7 +1674,7 @@ export function AssamMap({
                   <GlassWeatherIcon size={15} urgent={Boolean(weather?.alert_recommended)} />
                   <span>
                     {weather?.available && weather.current
-                      ? `${weather.current.temperature_c}°C · ${weather.forecast?.next_24h_rain_mm ?? 0}mm`
+                      ? `${weather.current.temperature_c}°C`
                       : "Weather"}
                   </span>
                 </button>
@@ -1617,25 +1703,6 @@ export function AssamMap({
                           : `Exits mapped flood (${activeAlt.hazard_edges_crossed} wet segment(s)) then deflects hazard`}
                       </small>
                     </div>
-                  </div>
-                ) : null}
-
-                {alternatives.length > 1 ? (
-                  <div className="evac-alt-list" aria-label="Shelter alternatives">
-                    {alternatives.map((alt, idx) => (
-                      <button
-                        key={`${alt.rank}-${alt.shelter.name}`}
-                        className={`evac-alt-btn ${idx === activeAltIndex ? "active" : ""}`}
-                        onClick={() => {
-                          setSelectedAltIndex(idx);
-                          lastSpokenStepRef.current = -1;
-                          stopSpeech();
-                        }}
-                      >
-                        <span>#{alt.rank} {alt.shelter.name}</span>
-                        <small>~{alt.estimated_time_min}m · {alt.avoids_all_mapped_hazard ? "Dry" : "Exit wet"}</small>
-                      </button>
-                    ))}
                   </div>
                 ) : null}
 
