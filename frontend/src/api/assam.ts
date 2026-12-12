@@ -211,6 +211,14 @@ export type LiveWeatherAdvisory = {
       danger_rate_pct: number;
     } | null;
   };
+  vehicle_advisory?: {
+    tier: "low" | "moderate" | "high" | "extreme";
+    recommended_vehicle: string;
+    flood_rise_rate: string;
+    rain_threshold_note: string;
+    avoid: string;
+    guidance: string;
+  };
   flood_risk_level: "low" | "watch" | "elevated" | "high";
   alert_recommended: boolean;
   headline: string;
@@ -281,6 +289,52 @@ async function fetchWithTimeout(url: string, ms: number, signal?: AbortSignal): 
   }
 }
 
+function computeVehicleAdvisory(
+  next6: number,
+  next24: number,
+  peakHr: number,
+  simulatedStorm: boolean
+): NonNullable<LiveWeatherAdvisory["vehicle_advisory"]> {
+  if (simulatedStorm || peakHr >= 25 || next6 >= 40) {
+    return {
+      tier: "extreme",
+      recommended_vehicle: "High-clearance 4x4 truck or rescue boat (SDRF/NDRF)",
+      flood_rise_rate: `Rapid rise (peak ${peakHr.toFixed(1)} mm/h · ${next6.toFixed(1)} mm in 6h)`,
+      rain_threshold_note: `${next24.toFixed(1)} mm / 24h (extreme threshold ≥ 65 mm/24h)`,
+      avoid: "Avoid two-wheelers, auto-rickshaws, and low sedans",
+      guidance: "Fast-rising water can stall or sweep small vehicles. Move early on foot along dry elevated paths or use high-clearance 4x4 / rescue boat.",
+    };
+  }
+  if (peakHr >= 12 || next24 >= 50) {
+    return {
+      tier: "high",
+      recommended_vehicle: "High-clearance SUV, pickup, or public bus (≥ 200 mm clearance)",
+      flood_rise_rate: `Moderate-to-fast rise (peak ${peakHr.toFixed(1)} mm/h · ${next6.toFixed(1)} mm in 6h)`,
+      rain_threshold_note: `${next24.toFixed(1)} mm / 24h (heavy rain threshold ≥ 50 mm/24h)`,
+      avoid: "Avoid scooters, bikes, and low sedans",
+      guidance: "Expect waterlogging in low stretches; prefer elevated main arteries in high-clearance vehicles.",
+    };
+  }
+  if (peakHr >= 4 || next24 >= 15) {
+    return {
+      tier: "moderate",
+      recommended_vehicle: "Enclosed car or compact SUV",
+      flood_rise_rate: `Slow waterlogging rise (peak ${peakHr.toFixed(1)} mm/h · ${next6.toFixed(1)} mm in 6h)`,
+      rain_threshold_note: `${next24.toFixed(1)} mm / 24h (moderate rain threshold ≥ 15 mm/24h)`,
+      avoid: "Avoid two-wheelers on pooling roads and submerged underpasses",
+      guidance: "Use an enclosed four-wheeler on main roads and avoid low underpasses.",
+    };
+  }
+  return {
+    tier: "low",
+    recommended_vehicle: "Walking (< 1.2 km), car, or two-wheeler",
+    flood_rise_rate: `Stable / low rise rate (peak ${peakHr.toFixed(1)} mm/h)`,
+    rain_threshold_note: `${next24.toFixed(1)} mm / 24h (below heavy-rain threshold)`,
+    avoid: "Still avoid mapped red river-bank cells if river stage is elevated",
+    guidance: "Roads are currently dry; standard travel or walking is feasible.",
+  };
+}
+
 async function getLiveWeatherDirect(
   lat: number,
   lon: number,
@@ -315,6 +369,7 @@ async function getLiveWeatherDirect(
       rp100_center_level: 0,
       rp100_nearby_level: 0,
       historical_model: DEFAULT_HISTORICAL_MODEL,
+      vehicle_advisory: computeVehicleAdvisory(38.5, 86.0, 24.5, true),
       flood_risk_level: "high",
       alert_recommended: true,
       headline: "Demo Flood Alert: incoming storm risk — prepare to evacuate soon",
@@ -410,6 +465,7 @@ async function getLiveWeatherDirect(
     rp100_center_level: 0,
     rp100_nearby_level: 0,
     historical_model: DEFAULT_HISTORICAL_MODEL,
+    vehicle_advisory: computeVehicleAdvisory(next6, next24, peakHr, false),
     flood_risk_level: risk,
     alert_recommended: alertRecommended,
     headline,

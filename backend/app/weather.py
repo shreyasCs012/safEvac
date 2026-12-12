@@ -75,6 +75,65 @@ def _nearby_rp100(hazard_repo: FloodHazardRepository, lat: float, lon: float) ->
     return center, best
 
 
+def recommend_safer_vehicle(
+    *,
+    next_6h_rain_mm: float,
+    next_24h_rain_mm: float,
+    peak_hourly_rain_mm: float,
+    rp100_center_level: int,
+    rp100_nearby_level: int,
+    simulated_storm: bool = False,
+) -> dict[str, Any]:
+    """Recommend a safer evacuation vehicle based on rainfall thresholds and flood rise rate."""
+    if (
+        simulated_storm
+        or peak_hourly_rain_mm >= 25.0
+        or next_6h_rain_mm >= 40.0
+        or (rp100_center_level >= 2 and next_24h_rain_mm >= 35.0)
+    ):
+        return {
+            "tier": "extreme",
+            "recommended_vehicle": "High-clearance 4x4 truck or rescue boat (SDRF/NDRF)",
+            "flood_rise_rate": f"Rapid rise (peak {peak_hourly_rain_mm:.1f} mm/h · {next_6h_rain_mm:.1f} mm in 6h)",
+            "rain_threshold_note": f"{next_24h_rain_mm:.1f} mm / 24h (extreme threshold ≥ 65 mm/24h or rapid flash surge)",
+            "avoid": "Avoid two-wheelers, auto-rickshaws, and low sedans",
+            "guidance": "Fast-rising water can stall or sweep small vehicles. Evacuate on foot only along dry elevated paths, or use high-clearance 4x4 / official rescue boat.",
+        }
+
+    if (
+        peak_hourly_rain_mm >= 12.0
+        or next_24h_rain_mm >= 50.0
+        or (rp100_nearby_level >= 1 and next_24h_rain_mm >= 20.0)
+    ):
+        return {
+            "tier": "high",
+            "recommended_vehicle": "High-clearance SUV, pickup, or public bus (≥ 200 mm clearance)",
+            "flood_rise_rate": f"Moderate-to-fast rise (peak {peak_hourly_rain_mm:.1f} mm/h · {next_6h_rain_mm:.1f} mm in 6h)",
+            "rain_threshold_note": f"{next_24h_rain_mm:.1f} mm / 24h (heavy rainfall threshold ≥ 50 mm/24h)",
+            "avoid": "Avoid scooters, bikes, and low-slung hatchbacks/sedans",
+            "guidance": "Expect deep waterlogging in low-lying stretches; prefer elevated main arteries in high-clearance vehicles.",
+        }
+
+    if peak_hourly_rain_mm >= 4.0 or next_24h_rain_mm >= 15.0:
+        return {
+            "tier": "moderate",
+            "recommended_vehicle": "Enclosed car or compact SUV",
+            "flood_rise_rate": f"Slow waterlogging rise (peak {peak_hourly_rain_mm:.1f} mm/h · {next_6h_rain_mm:.1f} mm in 6h)",
+            "rain_threshold_note": f"{next_24h_rain_mm:.1f} mm / 24h (moderate rain threshold ≥ 15 mm/24h)",
+            "avoid": "Avoid two-wheelers on slick or pooling roads and submerged underpasses",
+            "guidance": "Use an enclosed four-wheeler along arterial roads and avoid low underpasses.",
+        }
+
+    return {
+        "tier": "low",
+        "recommended_vehicle": "Walking (< 1.2 km), car, or two-wheeler",
+        "flood_rise_rate": f"Stable / low rise rate (peak {peak_hourly_rain_mm:.1f} mm/h)",
+        "rain_threshold_note": f"{next_24h_rain_mm:.1f} mm / 24h (below heavy-rain threshold)",
+        "avoid": "Still avoid entering mapped red river-bank cells if river stage is elevated",
+        "guidance": "Roads are currently dry; standard travel or walking to nearby shelters is feasible.",
+    }
+
+
 def assess_weather_flood_risk(
     *,
     next_6h_rain_mm: float,
@@ -355,6 +414,14 @@ class LiveWeatherService:
                 rp100_hazard_level=nearby_h,
                 simulated_storm=True,
             )
+            vehicle_advisory = recommend_safer_vehicle(
+                next_6h_rain_mm=next_6h,
+                next_24h_rain_mm=next_24h,
+                peak_hourly_rain_mm=peak_hr,
+                rp100_center_level=center_h,
+                rp100_nearby_level=nearby_h,
+                simulated_storm=True,
+            )
             return {
                 "available": True,
                 "is_live_weather": False,
@@ -382,6 +449,7 @@ class LiveWeatherService:
                 "rp100_center_level": center_h,
                 "rp100_nearby_level": nearby_h,
                 "historical_model": historical_model,
+                "vehicle_advisory": vehicle_advisory,
                 **assessment,
                 "guidelines": EVACUATION_GUIDELINES,
                 "source": "Simulated storm drill (demo test) + JRC CEMS-GloFAS RP100",
@@ -444,6 +512,14 @@ class LiveWeatherService:
             rp100_hazard_level=nearby_h,
             simulated_storm=False,
         )
+        vehicle_advisory = recommend_safer_vehicle(
+            next_6h_rain_mm=next_6h,
+            next_24h_rain_mm=next_24h,
+            peak_hourly_rain_mm=peak_hr,
+            rp100_center_level=center_h,
+            rp100_nearby_level=nearby_h,
+            simulated_storm=False,
+        )
 
         return {
             "available": True,
@@ -472,6 +548,7 @@ class LiveWeatherService:
             "rp100_center_level": center_h,
             "rp100_nearby_level": nearby_h,
             "historical_model": historical_model,
+            "vehicle_advisory": vehicle_advisory,
             **assessment,
             "guidelines": EVACUATION_GUIDELINES,
             "source": "Open-Meteo live weather broadcast (ECMWF/GFS) + JRC CEMS-GloFAS RP100",

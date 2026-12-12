@@ -28,6 +28,12 @@ import {
   GlassWeatherIcon,
   PIXEL_MEDIC_COMPANION_SVG,
 } from "./LiquidGlassIcons";
+import {
+  buildTurnByTurnSteps,
+  interpolateAlongRoute,
+  speakInstruction,
+  stopSpeech,
+} from "../utils/evacNavigation";
 
 export type MapViewMode = "top" | "tilt3d" | "corridor" | "world";
 export type FocusSource = "zone" | "station" | "gps";
@@ -369,9 +375,16 @@ export function AssamMap({
   const [routeOriginLabel, setRouteOriginLabel] = useState("Red zone");
   const [selectedAltIndex, setSelectedAltIndex] = useState(0);
   const [routeBusy, setRouteBusy] = useState(false);
+  const [simRunning, setSimRunning] = useState(false);
+  const [simProgress, setSimProgress] = useState(0);
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [showMapInstructions, setShowMapInstructions] = useState(true);
   const [view, setView] = useState<MapViewMode>(externalView ?? "top");
   const lastAlertRouteKeyRef = useRef("");
   const lastGuidedNonceRef = useRef(0);
+  const routeReqIdRef = useRef(0);
+  const routeAbortRef = useRef<AbortController | null>(null);
+  const lastSpokenStepRef = useRef(-1);
   const [boundaryMessage, setBoundaryMessage] = useState(
     "Checking local Assam administrative context…"
   );
@@ -614,20 +627,96 @@ export function AssamMap({
     [deviceLocation]
   );
 
+  const activeCoords = useMemo(
+    () => activeAlt?.geojson.geometry.coordinates ?? [],
+    [activeAlt]
+  );
+
+  const navPlan = useMemo(
+    () =>
+      activeAlt
+        ? buildTurnByTurnSteps(activeCoords, activeAlt.shelter.name)
+        : { steps: [], totalM: 0 },
+    [activeAlt, activeCoords]
+  );
+
+  const simState = useMemo(() => {
+    if (!activeAlt || activeCoords.length < 2) return null;
+    const interp = interpolateAlongRoute(activeCoords, simProgress);
+    const totalM = interp.totalM || activeAlt.distance_m || 1;
+    const remainingM = Math.max(0, Math.round(totalM - interp.travelledM));
+    const remainingMin = Number(
+      Math.max(0, activeAlt.estimated_time_min * (1 - simProgress)).toFixed(1)
+    );
+    const arrived = simProgress >= 0.999;
+    let currentStep = navPlan.steps[0] ?? null;
+    if (arrived && navPlan.steps.length > 0) {
+      currentStep = navPlan.steps[navPlan.steps.length - 1];
+    } else {
+      for (const st of navPlan.steps) {
+        if (interp.travelledM >= st.startM && interp.travelledM <= st.endM + 1) {
+          currentStep = st;
+          break;
+        }
+      }
+    }
+    return {
+      coord: interp.coord,
+      travelledM: interp.travelledM,
+      remainingM,
+      remainingMin,
+      arrived,
+      currentStep,
+    };
+  }, [activeAlt, activeCoords, simProgress, navPlan.steps]);
+
+  const evacLocatorGeoJson = useMemo<GeoJSON.FeatureCollection>(() => {
+    if (!simState || (!simRunning && simProgress <= 0)) {
+      return { type: "FeatureCollection", features: [] };
+    }
+    return {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: simState.coord },
+          properties: {
+            label: simState.arrived ? "Arrived" : "Evacuating",
+            arrived: simState.arrived ? 1 : 0,
+          },
+        },
+      ],
+    };
+  }, [simState, simRunning, simProgress]);
+
   const requestRoute = (lat: number, lon: number, originLabel = "Red zone") => {
+    routeAbortRef.current?.abort();
+    const controller = new AbortController();
+    routeAbortRef.current = controller;
+    const reqId = ++routeReqIdRef.current;
+    setSimRunning(false);
+    setSimProgress(0);
+    lastSpokenStepRef.current = -1;
+    stopSpeech();
     setRouteBusy(true);
     setSelectedAltIndex(0);
     setRouteOriginLabel(originLabel);
-    getAssamEvacRoute(lat, lon)
-      .then((res) => setRouteResult(res))
-      .catch((err: Error) =>
+    getAssamEvacRoute(lat, lon, controller.signal)
+      .then((res) => {
+        if (reqId !== routeReqIdRef.current) return;
+        setRouteResult(res);
+      })
+      .catch((err: Error) => {
+        if (reqId !== routeReqIdRef.current || err.name === "AbortError") return;
         setRouteResult({
           available: false,
           label: "demo, not official evacuation guidance",
           message: err.message,
-        })
-      )
-      .finally(() => setRouteBusy(false));
+        });
+      })
+      .finally(() => {
+        if (reqId === routeReqIdRef.current) setRouteBusy(false);
+      });
   };
 
   useEffect(() => {
@@ -916,6 +1005,32 @@ export function AssamMap({
         },
       });
 
+      map.addSource("evac-locator", {
+        type: "geojson",
+        data: evacLocatorGeoJson,
+      });
+      map.addLayer({
+        id: "evac-locator-halo",
+        type: "circle",
+        source: "evac-locator",
+        paint: {
+          "circle-radius": 18,
+          "circle-color": ["case", ["==", ["get", "arrived"], 1], "#28cd41", "#38bdf8"],
+          "circle-opacity": 0.34,
+        },
+      });
+      map.addLayer({
+        id: "evac-locator-dot",
+        type: "circle",
+        source: "evac-locator",
+        paint: {
+          "circle-radius": 8.5,
+          "circle-color": ["case", ["==", ["get", "arrived"], 1], "#28cd41", "#007aff"],
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 3,
+        },
+      });
+
       map.on("click", (event: MapLayerMouseEvent) => {
         const zoneHits = map.queryRenderedFeatures(event.point, {
           layers: ["india-zones-circle"],
@@ -1065,7 +1180,53 @@ export function AssamMap({
     src?.setData(userLocationGeoJson);
   }, [userLocationGeoJson, mapReady]);
 
-  // In App Mode, render our adorable pastel-pink pixel medic companion right at "You are here"
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current) return;
+    const src = map.getSource("evac-locator") as GeoJSONSource | undefined;
+    src?.setData(evacLocatorGeoJson);
+  }, [evacLocatorGeoJson, mapReady]);
+
+  // Smooth movement simulation along the active green evacuation route (kept stable until arrived or reset)
+  useEffect(() => {
+    if (!simRunning || !activeAlt) return;
+    const durationMs = Math.max(9000, Math.min(20000, activeAlt.distance_m * 14));
+    let lastTs = performance.now();
+    let rafId = 0;
+    const tick = (now: number) => {
+      const dt = Math.min(120, now - lastTs);
+      lastTs = now;
+      setSimProgress((prev) => {
+        const next = prev + dt / durationMs;
+        if (next >= 1) {
+          setSimRunning(false);
+          return 1;
+        }
+        return next;
+      });
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [simRunning, activeAlt]);
+
+  // Voice turn-by-turn announcements when Voice ON is enabled
+  useEffect(() => {
+    if (!voiceEnabled || !simState?.currentStep) return;
+    const idx = simState.currentStep.index;
+    if (idx === lastSpokenStepRef.current) return;
+    lastSpokenStepRef.current = idx;
+    speakInstruction(simState.currentStep.instruction);
+  }, [voiceEnabled, simState]);
+
+  useEffect(() => {
+    return () => {
+      routeAbortRef.current?.abort();
+      stopSpeech();
+    };
+  }, []);
+
+  // In App Mode, render our adorable pastel-pink pixel medic companion right at "You are here" (or moving along the route)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current || !isAppMode) {
@@ -1073,9 +1234,12 @@ export function AssamMap({
       companionMarkerRef.current = null;
       return;
     }
-    const coords: [number, number] = deviceLocation
-      ? [deviceLocation.lon, deviceLocation.lat]
-      : focusCenter;
+    const coords: [number, number] =
+      simState && (simRunning || simProgress > 0)
+        ? simState.coord
+        : focusSource === "gps" && deviceLocation
+        ? [deviceLocation.lon, deviceLocation.lat]
+        : focusCenter;
     if (!companionMarkerRef.current) {
       const el = document.createElement("div");
       el.className = "pixel-medic-pin";
@@ -1086,7 +1250,7 @@ export function AssamMap({
     } else {
       companionMarkerRef.current.setLngLat(coords);
     }
-  }, [isAppMode, deviceLocation, focusCenter, mapReady]);
+  }, [isAppMode, focusSource, deviceLocation, focusCenter, mapReady, simState, simRunning, simProgress]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1152,7 +1316,14 @@ export function AssamMap({
       lastAlertRouteKeyRef.current = "";
       return;
     }
-    const key = `${focusCenter[0].toFixed(4)},${focusCenter[1].toFixed(4)}:${demoMode ? "demo" : "live"}:${focusSource}`;
+    // Keep locator & active evacuation route stable while evacuation movement is in progress
+    if (simRunning || (simProgress > 0 && simProgress < 1)) {
+      return;
+    }
+    const key =
+      focusSource === "gps"
+        ? `gps:${focusCenter[0].toFixed(3)},${focusCenter[1].toFixed(3)}:${demoMode ? "demo" : "live"}`
+        : `${focusSource}:${focusCenter[0].toFixed(4)},${focusCenter[1].toFixed(4)}:${demoMode ? "demo" : "live"}`;
     if (lastAlertRouteKeyRef.current === key) return;
     lastAlertRouteKeyRef.current = key;
     requestRoute(
@@ -1244,6 +1415,12 @@ export function AssamMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current) return;
+    routeAbortRef.current?.abort();
+    routeReqIdRef.current += 1;
+    setSimRunning(false);
+    setSimProgress(0);
+    lastSpokenStepRef.current = -1;
+    stopSpeech();
     setRouteResult(null);
     const nextMode = view === "tilt3d" ? "tilt3d" : "top";
     if (view !== "top" && view !== "tilt3d") {
@@ -1448,18 +1625,100 @@ export function AssamMap({
                 {routeOriginLabel} → {activeAlt.shelter.name} ({activeAlt.shelter.category})
               </strong>
               <span>
-                ~{activeAlt.estimated_time_min} min ({activeAlt.distance_m} m) ·{" "}
+                ~{simState && (simRunning || simProgress > 0) ? simState.remainingMin : activeAlt.estimated_time_min} min (
+                {simState && (simRunning || simProgress > 0) ? `${simState.remainingM} m left` : `${activeAlt.distance_m} m`}) ·{" "}
                 {activeAlt.avoids_all_mapped_hazard
                   ? "Deflects every mapped RP100 flood cell"
                   : `Exits mapped flood (${activeAlt.hazard_edges_crossed} wet segment(s)) then deflects hazard`}
               </span>
+              {weather?.vehicle_advisory ? (
+                <div className={`route-vehicle-chip tier-${weather.vehicle_advisory.tier}`}>
+                  <strong>Safer vehicle: {weather.vehicle_advisory.recommended_vehicle}</strong>
+                  <span>
+                    {weather.vehicle_advisory.flood_rise_rate} · {weather.vehicle_advisory.avoid}
+                  </span>
+                </div>
+              ) : null}
+              {showMapInstructions && simState?.currentStep ? (
+                <div className={`route-turn-banner ${simState.arrived ? "is-arrived" : ""}`}>
+                  <span className="turn-icon">{simState.currentStep.icon}</span>
+                  <div>
+                    <strong>{simState.currentStep.instruction}</strong>
+                    <small>
+                      {simState.arrived
+                        ? "Evacuation complete · locator unlocked"
+                        : `Step ${simState.currentStep.index + 1} of ${navPlan.steps.length} · ${Math.round(simProgress * 100)}% complete`}
+                    </small>
+                  </div>
+                </div>
+              ) : null}
+              <div className="route-sim-controls" aria-label="Evacuation movement and voice controls">
+                <button
+                  className={simRunning ? "sim-btn active" : "sim-btn"}
+                  onClick={() => {
+                    if (simProgress >= 0.999) {
+                      setSimProgress(0);
+                      lastSpokenStepRef.current = -1;
+                      setSimRunning(true);
+                    } else {
+                      setSimRunning((r) => !r);
+                    }
+                  }}
+                >
+                  {simRunning ? "⏸ Pause" : simProgress >= 0.999 ? "↺ Replay move" : simProgress > 0 ? "▶ Resume" : "▶ Simulate move"}
+                </button>
+                {simProgress > 0 ? (
+                  <button
+                    className="sim-btn"
+                    onClick={() => {
+                      setSimRunning(false);
+                      setSimProgress(0);
+                      lastSpokenStepRef.current = -1;
+                      stopSpeech();
+                    }}
+                  >
+                    ✕ Reset
+                  </button>
+                ) : null}
+                <button
+                  className={voiceEnabled ? "sim-btn active" : "sim-btn"}
+                  onClick={() => {
+                    setVoiceEnabled((v) => {
+                      const next = !v;
+                      if (next && simState?.currentStep) {
+                        lastSpokenStepRef.current = simState.currentStep.index;
+                        speakInstruction(simState.currentStep.instruction);
+                      } else if (!next) {
+                        stopSpeech();
+                      }
+                      return next;
+                    });
+                  }}
+                  title="Toggle Google Maps-style spoken turn-by-turn instructions"
+                >
+                  {voiceEnabled ? "🔊 Voice ON" : "🔇 Voice OFF"}
+                </button>
+                <button
+                  className={showMapInstructions ? "sim-btn active" : "sim-btn"}
+                  onClick={() => setShowMapInstructions((v) => !v)}
+                  title="Show or hide turn-by-turn text instructions on the map"
+                >
+                  {showMapInstructions ? "📖 On-map ON" : "📖 On-map OFF"}
+                </button>
+              </div>
               {alternatives.length > 1 ? (
                 <div className="evac-alt-list" aria-label="Evacuation route possibilities">
                   {alternatives.map((alt, idx) => (
                     <button
                       key={`${alt.rank}-${alt.shelter.name}`}
                       className={`evac-alt-btn ${idx === activeAltIndex ? "active" : ""}`}
-                      onClick={() => setSelectedAltIndex(idx)}
+                      onClick={() => {
+                        setSelectedAltIndex(idx);
+                        setSimRunning(false);
+                        setSimProgress(0);
+                        lastSpokenStepRef.current = -1;
+                        stopSpeech();
+                      }}
                       title={`${alt.shelter.name} (${alt.shelter.category})`}
                     >
                       <span>#{alt.rank} {alt.shelter.name}</span>

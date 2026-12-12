@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -125,6 +125,7 @@ export function AssamTwin() {
   const [guidelinesModalOpen, setGuidelinesModalOpen] = useState(false);
   const [guidelinesChecked, setGuidelinesChecked] = useState(true);
   const [guidedRouteRequest, setGuidedRouteRequest] = useState<GuidedRouteRequest | null>(null);
+  const focusIntentRef = useRef(0);
 
   const selected = stations.find((station) => station.station_code === selectedCode) ?? null;
   const latest = history.at(-1) ?? null;
@@ -138,6 +139,8 @@ export function AssamTwin() {
       : "normal";
 
   const onSelect = useCallback((code: string) => {
+    focusIntentRef.current += 1;
+    setGuidedRouteRequest(null);
     setFocusSource("station");
     setSelectedCode(code);
     const matchingZone = zones.find((z) => z.station_code === code);
@@ -146,6 +149,8 @@ export function AssamTwin() {
   }, [zones]);
 
   const onSelectZone = useCallback((zoneId: string) => {
+    focusIntentRef.current += 1;
+    setGuidedRouteRequest(null);
     setFocusSource("zone");
     setSelectedZoneId(zoneId);
     const z = zones.find((item) => item.id === zoneId);
@@ -308,6 +313,7 @@ export function AssamTwin() {
 
   const detectDeviceLocation = useCallback(
     (autoRouteAfter = true) => {
+      const intentToken = ++focusIntentRef.current;
       if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
         setLocationNotice("Geolocation not supported on this device — routing from selected flood zone.");
         if (autoRouteAfter) {
@@ -321,14 +327,19 @@ export function AssamTwin() {
       setLocationNotice("");
       navigator.geolocation.getCurrentPosition(
         (pos) => {
+          setLocating(false);
           const pt: DeviceLocationPoint = {
             lat: pos.coords.latitude,
             lon: pos.coords.longitude,
             accuracy: Math.round(pos.coords.accuracy),
           };
           setDeviceLocation(pt);
+          // Prevent snap-back: if the user clicked Assam or another zone while GPS was locking,
+          // keep their chosen location focused and do not pull the camera back!
+          if (focusIntentRef.current !== intentToken) {
+            return;
+          }
           setFocusSource("gps");
-          setLocating(false);
           setLocationNotice(`Device GPS locked (±${pt.accuracy ?? 0} m)`);
           if (autoRouteAfter) {
             triggerGuidedRoute(pt.lat, pt.lon, "Your device location");
@@ -336,6 +347,9 @@ export function AssamTwin() {
         },
         (err) => {
           setLocating(false);
+          if (focusIntentRef.current !== intentToken) {
+            return;
+          }
           setLocationNotice(
             err.code === 1
               ? "Location permission denied — routing from selected flood zone (or tap any road)."
@@ -352,6 +366,25 @@ export function AssamTwin() {
     },
     [activeZone, selected, triggerGuidedRoute]
   );
+
+  // Move locator live as the device moves while GPS mode is active (never snaps away from Assam/other zones)
+  useEffect(() => {
+    if (focusSource !== "gps" || typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      return;
+    }
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        setDeviceLocation({
+          lat: pos.coords.latitude,
+          lon: pos.coords.longitude,
+          accuracy: Math.round(pos.coords.accuracy),
+        });
+      },
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+    );
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [focusSource]);
 
   useEffect(() => {
     if (!isAppMode) return;
@@ -1258,6 +1291,20 @@ export function AssamTwin() {
                     {weather.forecast.peak_hourly_rain_mm} mm/h · {weather.forecast.max_precip_prob_24h}%
                   </strong>
                 </div>
+              </div>
+            ) : null}
+
+            {weather?.vehicle_advisory ? (
+              <div className={`vehicle-advisory-box tier-${weather.vehicle_advisory.tier}`}>
+                <strong>
+                  SAFER EVACUATION VEHICLE · {weather.vehicle_advisory.recommended_vehicle}
+                </strong>
+                <span>
+                  {weather.vehicle_advisory.flood_rise_rate} · {weather.vehicle_advisory.rain_threshold_note}
+                </span>
+                <small>
+                  {weather.vehicle_advisory.avoid}. {weather.vehicle_advisory.guidance}
+                </small>
               </div>
             ) : null}
 

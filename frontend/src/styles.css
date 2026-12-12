@@ -1216,3 +1216,121 @@ h1 { margin-top: 8px; font: 600 22px "Space Grotesk", sans-serif; letter-spacing
   0%, 100% { transform: scale(0.92); opacity: 0.72; }
   50% { transform: scale(1.18); opacity: 1; }
 }
+
+/* Movement simulation controls, turn-by-turn banner, and safer vehicle advisory (keeps existing Website layout intact) */
+.route-vehicle-chip {
+  margin-top: 4px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: rgba(14, 165, 233, 0.1);
+  border: 1px solid rgba(14, 165, 233, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.route-vehicle-chip.tier-extreme,
+.route-vehicle-chip.tier-high {
+  background: rgba(255, 59, 48, 0.1);
+  border-color: rgba(255, 59, 48, 0.34);
+}
+.route-vehicle-chip strong {
+  font-size: 10.5px;
+  color: #111827 !important;
+}
+.route-vehicle-chip span {
+  font-size: 9.5px;
+  color: #374151;
+}
+.vehicle-advisory-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(14, 165, 233, 0.1);
+  border: 1px solid rgba(14, 165, 233, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.vehicle-advisory-box.tier-extreme,
+.vehicle-advisory-box.tier-high {
+  background: rgba(255, 59, 48, 0.11);
+  border-color: rgba(255, 59, 48, 0.38);
+}
+.vehicle-advisory-box strong {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: #991b1b;
+}
+.vehicle-advisory-box.tier-low strong,
+.vehicle-advisory-box.tier-moderate strong {
+  color: #075985;
+}
+.vehicle-advisory-box span {
+  font-size: 11px;
+  font-weight: 600;
+  color: #1f2937;
+}
+.vehicle-advisory-box small {
+  font-size: 10px;
+  line-height: 1.45;
+  color: #4b5563;
+}
+.route-turn-banner {
+  margin-top: 4px;
+  padding: 7px 10px;
+  border-radius: 11px;
+  background: rgba(0, 113, 227, 0.1);
+  border: 1px solid rgba(0, 113, 227, 0.28);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.route-turn-banner.is-arrived {
+  background: rgba(40, 205, 65, 0.15);
+  border-color: rgba(40, 205, 65, 0.45);
+}
+.route-turn-banner .turn-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: #0071e3;
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.route-turn-banner.is-arrived .turn-icon {
+  background: #28cd41;
+}
+.route-turn-banner strong {
+  display: block;
+  font-size: 11px;
+  color: #0f172a !important;
+}
+.route-turn-banner small {
+  display: block;
+  font-size: 9.5px;
+  color: #475569;
+}
+.route-sim-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+.sim-btn {
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: rgba(245, 245, 247, 0.92);
+  color: #1d1d1f;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sim-btn.active {
+  background: #0071e3;
+  border-color: #0071e3;
+  color: #ffffff;
+}

@@ -49,3 +49,6 @@ def test_weather_endpoint_simulated_storm_drill() -> None:
     assert hm["historical_rows"] > 90000
     assert hm["trained_models_count"] == 4
     assert hm["nearest_historical_station"] is not None
+    va = body["vehicle_advisory"]
+    assert va["tier"] == "extreme"
+    assert "4x4" in va["recommended_vehicle"] or "boat" in va["recommended_vehicle"].lower()
