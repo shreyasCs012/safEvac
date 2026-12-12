@@ -43,7 +43,6 @@ import {
   type GuidedRouteRequest,
   type MapViewMode,
 } from "./AssamMap";
-import { GlassShieldIcon } from "./LiquidGlassIcons";
 import {
   BeaconPixelIcon,
   GaugePixelIcon,
@@ -479,27 +478,29 @@ export function AssamTwin() {
         </button>
       )}
 
-      <button
-        className={`pixel-title-banner ${isAppMode ? "liquid-glass-pill" : ""}`}
-        onClick={() => (isAppMode ? setGuidelinesModalOpen(true) : setTab("Overview"))}
-        title={isAppMode ? "safEvac Live Flood & Weather Advisory" : "safEvac Flood Research — click for Overview & API status"}
-      >
-        <span className="banner-word">safEvac</span>
-        {isAppMode ? <GlassShieldIcon size={20} /> : <SafevacShieldIcon />}
-        <span className="banner-word banner-sub">
-          {focusSource === "gps" && deviceLocation
-            ? "Live GPS"
-            : focusSource === "station" && selected
-            ? selected.station_name
-            : activeZone
-            ? activeZone.state
-            : "India"}
-        </span>
-        <span
-          className={`banner-led ${alertActive ? "alert" : apiState === "ready" && databaseState === "connected" ? "ok" : "warn"}`}
-          title={`API ${apiState} · DB ${databaseState}${alertActive ? " · ALERT ACTIVE" : ""}`}
-        />
-      </button>
+      {!isAppMode && (
+        <button
+          className="pixel-title-banner"
+          onClick={() => setTab("Overview")}
+          title="safEvac Flood Research — click for Overview & API status"
+        >
+          <span className="banner-word">safEvac</span>
+          <SafevacShieldIcon />
+          <span className="banner-word banner-sub">
+            {focusSource === "gps" && deviceLocation
+              ? "Live GPS"
+              : focusSource === "station" && selected
+              ? selected.station_name
+              : activeZone
+              ? activeZone.state
+              : "India"}
+          </span>
+          <span
+            className={`banner-led ${alertActive ? "alert" : apiState === "ready" && databaseState === "connected" ? "ok" : "warn"}`}
+            title={`API ${apiState} · DB ${databaseState}${alertActive ? " · ALERT ACTIVE" : ""}`}
+          />
+        </button>
+      )}
 
       {!isAppMode && (
         <button

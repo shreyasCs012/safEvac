@@ -105,6 +105,46 @@ export const GlassDemoIcon: React.FC<IconProps & { active?: boolean }> = ({
   </svg>
 );
 
+export const GlassBellIcon: React.FC<IconProps> = ({ size = 19, className }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+    <path
+      d="M18 8.5A6 6 0 0 0 6 8.5C6 14 3.8 15.8 3.8 15.8H20.2C20.2 15.8 18 14 18 8.5Z"
+      fill="currentColor"
+      fillOpacity="0.14"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path d="M10 19.2A2.2 2.2 0 0 0 14 19.2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+  </svg>
+);
+
+export const GlassSpeakerIcon: React.FC<IconProps & { muted?: boolean }> = ({
+  size = 19,
+  muted = false,
+  className,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+    <path
+      d="M11 5.5L6.5 9.2H3.5V14.8H6.5L11 18.5V5.5Z"
+      fill="currentColor"
+      fillOpacity="0.16"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinejoin="round"
+    />
+    {muted ? (
+      <path d="M15.5 9.5L20.5 14.5M20.5 9.5L15.5 14.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    ) : (
+      <>
+        <path d="M15 9.2C16.1 10.3 16.1 13.7 15 14.8" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+        <path d="M17.8 6.8C20.2 9.4 20.2 14.6 17.8 17.2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      </>
+    )}
+  </svg>
+);
+
 /**
  * Original pastel-pink pixel-art medic companion SVG markup for the live "You are here" map pin
  * (inspired by cozy retro handheld RPG hospital helpers; original artwork).
