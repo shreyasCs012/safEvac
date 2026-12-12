@@ -11,7 +11,8 @@ export default defineConfig({
         { src: "node_modules/cesium/Build/Cesium/Workers", dest: "cesium" },
         { src: "node_modules/cesium/Build/Cesium/Assets", dest: "cesium" },
         { src: "node_modules/cesium/Build/Cesium/Widgets", dest: "cesium" },
-        { src: "node_modules/cesium/Build/Cesium/ThirdParty", dest: "cesium" }
+        { src: "node_modules/cesium/Build/Cesium/ThirdParty", dest: "cesium" },
+        { src: "node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs", dest: "assets" }
       ],
       watch: { options: { ignored: ["**/desktop.ini"] } }
     })
