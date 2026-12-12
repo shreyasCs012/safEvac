@@ -14,8 +14,16 @@ import {
   type IndiaDangerZone,
   type LiveWeatherAdvisory,
 } from "../api/assam";
+import {
+  Glass3dIcon,
+  GlassDemoIcon,
+  GlassGpsIcon,
+  GlassTopViewIcon,
+  GlassWeatherIcon,
+} from "./LiquidGlassIcons";
 
 export type MapViewMode = "top" | "tilt3d" | "corridor" | "world";
+export type FocusSource = "zone" | "station" | "gps";
 
 export type DeviceLocationPoint = {
   lat: number;
@@ -31,6 +39,8 @@ export type GuidedRouteRequest = {
 };
 
 type Props = {
+  isAppMode?: boolean;
+  focusSource?: FocusSource;
   stations: AssamStation[];
   selectedCode: string;
   observedState: "normal" | "warning" | "danger" | "unknown";
@@ -318,6 +328,8 @@ const BASE_STYLE: StyleSpecification = {
 };
 
 export function AssamMap({
+  isAppMode = false,
+  focusSource = "zone",
   stations,
   selectedCode,
   observedState,
@@ -342,6 +354,7 @@ export function AssamMap({
   const mapRef = useRef<MapLibreMap | null>(null);
   const readyRef = useRef(false);
   const [mapReady, setMapReady] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(false);
   const [floodInfo, setFloodInfo] = useState<FloodHazardInfo | null>(null);
   const [shelters, setShelters] = useState<EvacuationShelter[]>([]);
   const [routeResult, setRouteResult] = useState<EvacuationRouteResult | null>(null);
@@ -369,15 +382,22 @@ export function AssamMap({
   );
 
   const focusCenter = useMemo<[number, number]>(
-    () =>
-      deviceLocation
-        ? [deviceLocation.lon, deviceLocation.lat]
-        : activeZone
-        ? [activeZone.lon, activeZone.lat]
-        : selectedStation
-        ? [selectedStation.longitude!, selectedStation.latitude!]
-        : GUWAHATI_CENTER,
-    [deviceLocation, activeZone, selectedStation]
+    () => {
+      if (focusSource === "gps" && deviceLocation) {
+        return [deviceLocation.lon, deviceLocation.lat];
+      }
+      if (focusSource === "station" && selectedStation) {
+        return [selectedStation.longitude!, selectedStation.latitude!];
+      }
+      if (activeZone) {
+        return [activeZone.lon, activeZone.lat];
+      }
+      if (selectedStation) {
+        return [selectedStation.longitude!, selectedStation.latitude!];
+      }
+      return GUWAHATI_CENTER;
+    },
+    [focusSource, deviceLocation, activeZone, selectedStation]
   );
 
   const demoFloodGeoJson = useMemo<GeoJSON.FeatureCollection>(() => {
@@ -1099,16 +1119,22 @@ export function AssamMap({
       lastAlertRouteKeyRef.current = "";
       return;
     }
-    const key = `${focusCenter[0].toFixed(4)},${focusCenter[1].toFixed(4)}:${demoMode ? "demo" : "live"}`;
+    const key = `${focusCenter[0].toFixed(4)},${focusCenter[1].toFixed(4)}:${demoMode ? "demo" : "live"}:${focusSource}`;
     if (lastAlertRouteKeyRef.current === key) return;
     lastAlertRouteKeyRef.current = key;
     requestRoute(
       focusCenter[1],
       focusCenter[0],
-      deviceLocation ? "Your location (Red zone)" : "Red zone"
+      focusSource === "gps" && deviceLocation
+        ? "Your location (Red zone)"
+        : focusSource === "station" && selectedStation
+        ? selectedStation.station_name
+        : activeZone
+        ? activeZone.name
+        : "Red zone"
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [alertActive, focusCenter, demoMode, deviceLocation]);
+  }, [alertActive, focusCenter, demoMode, focusSource]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1193,13 +1219,13 @@ export function AssamMap({
     }
     map.easeTo({
       center: focusCenter,
-      zoom: nextMode === "tilt3d" ? 15.6 : 14.2,
+      zoom: nextMode === "tilt3d" ? 15.6 : 14.4,
       pitch: nextMode === "tilt3d" ? 58 : 0,
       bearing: nextMode === "tilt3d" ? -26 : 0,
-      duration: 950,
+      duration: 900,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCode, selectedZoneId]);
+  }, [selectedCode, selectedZoneId, focusSource]);
 
   return (
     <section
@@ -1207,56 +1233,150 @@ export function AssamMap({
       aria-label="Interactive satellite and 3D building map"
     >
       <div className="cesium-map" ref={container} />
-      <div className="map-view-controls" aria-label="Map controls">
+      <div
+        className={`map-view-controls ${isAppMode ? "liquid-glass-dock" : ""}`}
+        aria-label="Map controls"
+      >
+        {!isAppMode && zones.length > 0 && onSelectZone ? (
+          <select
+            className="zone-select-pill"
+            aria-label="India flood danger zone"
+            value={selectedZoneId}
+            onChange={(e) => onSelectZone(e.target.value)}
+          >
+            {zones.map((z) => (
+              <option key={z.id} value={z.id}>
+                {z.state} · {z.name}
+              </option>
+            ))}
+          </select>
+        ) : null}
         {onLocateMe ? (
           <button
-            className={deviceLocation ? "locate-btn-active" : "roads-toggle"}
+            className={`${isAppMode ? "glass-icon-btn" : ""} ${
+              focusSource === "gps" && deviceLocation ? "locate-btn-active" : "roads-toggle"
+            }`}
             onClick={onLocateMe}
             disabled={locating}
             title="Detect this device's live location and route to the nearest optimised shelter"
           >
-            {locating ? "Locating…" : "◎ My GPS"}
+            {isAppMode ? <GlassGpsIcon size={17} /> : null}
+            <span>{locating ? "Locating…" : isAppMode ? "GPS" : "◎ My GPS"}</span>
           </button>
         ) : null}
         {onOpenWeatherAlert ? (
           <button
-            className={
+            className={`${isAppMode ? "glass-icon-btn" : ""} ${
               weather?.alert_recommended || demoMode
                 ? "weather-pill-alert"
                 : "weather-pill-btn"
-            }
+            }`}
             onClick={onOpenWeatherAlert}
             title="Live weather broadcast, historical model baseline & evacuation guidelines"
           >
-            {weather?.available && weather.current && weather.forecast
-              ? `${demoMode ? "⛈ Demo Alert" : weather.alert_recommended ? "⛈ Alert" : "☀"} ${weather.current.temperature_c}°C · ${weather.forecast.next_24h_rain_mm}mm/24h`
-              : "☀ Live weather"}
+            {isAppMode ? (
+              <GlassWeatherIcon size={17} urgent={Boolean(weather?.alert_recommended || demoMode)} />
+            ) : null}
+            <span>
+              {weather?.available && weather.current && weather.forecast
+                ? `${isAppMode ? "" : demoMode ? "⛈ Demo " : weather.alert_recommended ? "⛈ Alert " : "☀ "}${weather.current.temperature_c}°C · ${weather.forecast.next_24h_rain_mm}mm`
+                : isAppMode
+                ? "Weather"
+                : "☀ Live weather"}
+            </span>
           </button>
         ) : null}
         <button
-          className={view === "top" ? "active" : ""}
+          className={`${isAppMode ? "glass-icon-btn" : ""} ${view === "top" ? "active" : ""}`}
           onClick={() => applyView("top")}
           title="Top-down satellite view"
         >
-          ⌖ Top
+          {isAppMode ? <GlassTopViewIcon size={17} /> : null}
+          <span>{isAppMode ? "Top" : "⌖ Top"}</span>
         </button>
         <button
-          className={view === "tilt3d" ? "active" : ""}
+          className={`${isAppMode ? "glass-icon-btn" : ""} ${view === "tilt3d" ? "active" : ""}`}
           onClick={() => applyView("tilt3d")}
           title="Tilted 3D buildings view"
         >
-          ◩ 3D
+          {isAppMode ? <Glass3dIcon size={17} /> : null}
+          <span>{isAppMode ? "3D" : "◩ 3D"}</span>
         </button>
+        {!isAppMode ? (
+          <>
+            <button
+              className={view === "corridor" ? "active" : ""}
+              onClick={() => applyView("corridor")}
+              title="View all India flood danger zones"
+            >
+              ◈ India
+            </button>
+            <button
+              className={view === "world" ? "active" : ""}
+              onClick={() => applyView("world")}
+              title="Reach global view"
+            >
+              ◉ World
+            </button>
+          </>
+        ) : null}
         {onToggleDemoMode ? (
           <button
-            className={demoMode ? "demo-toggle-on" : "demo-toggle-off"}
+            className={`${isAppMode ? "glass-icon-btn" : ""} ${
+              demoMode ? "demo-toggle-on" : "demo-toggle-off"
+            }`}
             onClick={onToggleDemoMode}
             title="Toggle Demo Mode (shows local Flood RP1000 red/green zones, storm alert & evacuation routes)"
           >
-            {demoMode ? "● Demo ON" : "Demo OFF"}
+            {isAppMode ? <GlassDemoIcon size={17} active={demoMode} /> : null}
+            <span>{demoMode ? (isAppMode ? "Demo" : "● Demo ON") : "Demo OFF"}</span>
+          </button>
+        ) : null}
+        {!isAppMode ? (
+          <button
+            className={legendOpen ? "active roads-toggle" : "roads-toggle"}
+            onClick={() => setLegendOpen((v) => !v)}
+          >
+            {legendOpen ? "Hide key" : "Key"}
           </button>
         ) : null}
       </div>
+      {!isAppMode && legendOpen && (
+        <div className="map-mapkey">
+          <strong>MAP LAYERS</strong>
+          <span>
+            <i className="key-dot key-road" />
+            OpenFreeMap roads &amp; 3D buildings
+          </span>
+          <span>
+            <i className="key-dot key-shelter" />
+            Green dot: shelter outside mapped flood ({shelters.filter((s) => s.outside_mapped_flood !== false).length})
+          </span>
+          {floodInfo?.available ? (
+            <>
+              <span>
+                <i className="key-dot key-red" />
+                High modelled depth (&ge;3 m)
+              </span>
+              <span>
+                <i className="key-dot key-amber" />
+                Lower modelled depth (&lt;3 m)
+              </span>
+              <span>
+                <i className="key-dot key-green" />
+                No flooding mapped in RP100
+              </span>
+            </>
+          ) : (
+            <small className="hazard-unavailable-note">
+              Hazard layer unavailable — gauges colored by archived warning/danger status.
+            </small>
+          )}
+          <small>
+            JRC CEMS-GloFAS 100-year modelled flood hazard. Green shows unflooded cells in this scenario only.
+          </small>
+        </div>
+      )}
       <span className="map-context-note">
         {demoMode
           ? "DEMO MODE · Flood RP100/1000 red zone, green shelter zone & green evacuation routes"

@@ -19,7 +19,7 @@ val configuredWebUrl = providers.environmentVariable("CITY_TWIN_WEB_APP_URL")
     .orElse(providers.gradleProperty("webAppUrl"))
     .orElse(localProperties.getProperty("web.frontendUrl") ?: "")
     .get()
-val defaultWebUrl = "https://safevac-ui.vercel.app"
+val defaultWebUrl = "https://safevac-ui.vercel.app/?mode=app"
 val resolvedWebUrl = configuredWebUrl.ifBlank { defaultWebUrl }
 val escapedWebUrl = resolvedWebUrl.replace("\\", "\\\\").replace("\"", "\\\"")
 val debugWebUrl = resolvedWebUrl.replace("\\", "\\\\").replace("\"", "\\\"")

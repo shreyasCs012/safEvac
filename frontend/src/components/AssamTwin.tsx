@@ -39,9 +39,11 @@ import { fetchHealth } from "../api/health";
 import {
   AssamMap,
   type DeviceLocationPoint,
+  type FocusSource,
   type GuidedRouteRequest,
   type MapViewMode,
 } from "./AssamMap";
+import { GlassShieldIcon } from "./LiquidGlassIcons";
 import {
   BeaconPixelIcon,
   GaugePixelIcon,
@@ -84,12 +86,17 @@ const targetLabel = (target: string) =>
 const VIEW_CYCLE: MapViewMode[] = ["top", "tilt3d", "corridor", "world"];
 
 export function AssamTwin() {
+  const isAppMode = useMemo(() => {
+    if (typeof window === "undefined") return false;
+    return new URLSearchParams(window.location.search).get("mode") === "app";
+  }, []);
   const [tab, setTab] = useState<Tab>("Map");
   const [mapView, setMapView] = useState<MapViewMode>("top");
   const [stations, setStations] = useState<AssamStation[]>([]);
   const [zones, setZones] = useState<IndiaDangerZone[]>([]);
   const [selectedZoneId, setSelectedZoneId] = useState("assam-guwahati");
   const [selectedCode, setSelectedCode] = useState("");
+  const [focusSource, setFocusSource] = useState<FocusSource>(isAppMode ? "gps" : "zone");
   const [history, setHistory] = useState<AssamObservation[]>([]);
   const [modelInfo, setModelInfo] = useState<AssamModelInfo | null>(null);
   const [featureInventory, setFeatureInventory] = useState<AssamFeatureInventory | null>(null);
@@ -131,6 +138,7 @@ export function AssamTwin() {
       : "normal";
 
   const onSelect = useCallback((code: string) => {
+    setFocusSource("station");
     setSelectedCode(code);
     const matchingZone = zones.find((z) => z.station_code === code);
     if (matchingZone) setSelectedZoneId(matchingZone.id);
@@ -138,16 +146,11 @@ export function AssamTwin() {
   }, [zones]);
 
   const onSelectZone = useCallback((zoneId: string) => {
+    setFocusSource("zone");
     setSelectedZoneId(zoneId);
     const z = zones.find((item) => item.id === zoneId);
     if (z?.station_code) setSelectedCode(z.station_code);
   }, [zones]);
-
-  useEffect(() => {
-    detectDeviceLocation(true);
-    // Run once on initial mount so the app automatically locks onto the civilian's device GPS.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -175,12 +178,6 @@ export function AssamTwin() {
       .catch((error: Error) => setMessage(error.message));
     return () => controller.abort();
   }, [tab]);
-
-  useEffect(() => {
-    detectDeviceLocation(true);
-    // Run once on initial mount so the app automatically locks onto the civilian's device GPS.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -284,9 +281,17 @@ export function AssamTwin() {
 
   const activeZone = zones.find((z) => z.id === selectedZoneId) ?? null;
   const activeFocusLat =
-    deviceLocation?.lat ?? activeZone?.lat ?? selected?.latitude ?? 26.1903;
+    focusSource === "gps" && deviceLocation
+      ? deviceLocation.lat
+      : focusSource === "station" && selected?.latitude != null
+      ? selected.latitude
+      : activeZone?.lat ?? selected?.latitude ?? 26.1903;
   const activeFocusLon =
-    deviceLocation?.lon ?? activeZone?.lon ?? selected?.longitude ?? 91.745;
+    focusSource === "gps" && deviceLocation
+      ? deviceLocation.lon
+      : focusSource === "station" && selected?.longitude != null
+      ? selected.longitude
+      : activeZone?.lon ?? selected?.longitude ?? 91.745;
 
   const triggerGuidedRoute = useCallback(
     (lat: number, lon: number, originLabel: string) => {
@@ -322,6 +327,7 @@ export function AssamTwin() {
             accuracy: Math.round(pos.coords.accuracy),
           };
           setDeviceLocation(pt);
+          setFocusSource("gps");
           setLocating(false);
           setLocationNotice(`Device GPS locked (±${pt.accuracy ?? 0} m)`);
           if (autoRouteAfter) {
@@ -348,10 +354,11 @@ export function AssamTwin() {
   );
 
   useEffect(() => {
+    if (!isAppMode) return;
     detectDeviceLocation(true);
-    // Run once on initial mount so the app automatically locks onto the civilian's device GPS.
+    // Civilian App Mode (?mode=app): automatically lock onto the device's GPS once on launch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [isAppMode]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -381,6 +388,7 @@ export function AssamTwin() {
     setGuidelinesModalOpen(false);
     setTab("Map");
     if (deviceLocation) {
+      setFocusSource("gps");
       triggerGuidedRoute(deviceLocation.lat, deviceLocation.lon, "Your location (Red zone)");
     } else {
       detectDeviceLocation(true);
@@ -410,34 +418,49 @@ export function AssamTwin() {
       : selected && stationHasHazard
       ? `RP100 flood hazard mapped near ${selected.station_name}`
       : "";
-  const drawerOpen = tab !== "Map";
+  const drawerOpen = !isAppMode && tab !== "Map";
   const weatherSummaryTicker =
     weather?.available && weather.current && weather.forecast
       ? ` · LIVE WEATHER: ${weather.current.condition.toUpperCase()} ${weather.current.temperature_c}°C, ${weather.forecast.next_24h_rain_mm}MM/24H (${weather.flood_risk_level.toUpperCase()} RISK)`
       : "";
-  const tickerText = `SAFEVAC INDIA FLOOD RESEARCH · API: ${apiState.toUpperCase()} · DB: ${databaseState.replace("_", " ").toUpperCase()}${weatherSummaryTicker}${alertActive ? " · ALERT: GREEN EVACUATION ROUTES SHOWN (DEMO)" : ""} · ZONE: ${deviceLocation ? `DEVICE GPS (${deviceLocation.lat.toFixed(3)}, ${deviceLocation.lon.toFixed(3)})` : activeZone ? `${activeZone.state.toUpperCase()} — ${activeZone.name.toUpperCase()}` : selected?.station_name?.toUpperCase() ?? "INDIA"} · JRC CEMS-GLOFAS RP100 · NO LIVE GAUGE FEED · EVACUATION ROUTES ARE DEMO, NOT OFFICIAL GUIDANCE ·`;
+  const activePlaceLabel =
+    focusSource === "gps" && deviceLocation
+      ? `DEVICE GPS (${deviceLocation.lat.toFixed(3)}, ${deviceLocation.lon.toFixed(3)})`
+      : focusSource === "station" && selected
+      ? selected.station_name.toUpperCase()
+      : activeZone
+      ? `${activeZone.state.toUpperCase()} — ${activeZone.name.toUpperCase()}`
+      : selected?.station_name?.toUpperCase() ?? "INDIA";
+  const tickerText = `SAFEVAC FLOOD NAVIGATION · API: ${apiState.toUpperCase()}${weatherSummaryTicker}${alertActive ? " · ALERT: GREEN EVACUATION ROUTES SHOWN (DEMO)" : ""} · LOCATION: ${activePlaceLabel} · JRC CEMS-GLOFAS RP100 · NO LIVE GAUGE FEED · EVACUATION ROUTES ARE DEMO, NOT OFFICIAL GUIDANCE ·`;
 
   return (
-    <main className="safevac-frame">
-      {/* Top pixel frame bar */}
-      <button
-        className={`pixel-corner-btn corner-tl ${drawerOpen ? "active" : ""}`}
-        onClick={() => setTab(drawerOpen ? "Map" : "Overview")}
-        title={drawerOpen ? "Return to full-screen map" : "Open research & station dashboard"}
-        aria-label={drawerOpen ? "Close research drawer" : "Open research drawer"}
-      >
-        <GaugePixelIcon />
-      </button>
+    <main className={`safevac-frame ${isAppMode ? "safevac-app-mode" : ""}`}>
+      {!isAppMode && (
+        <button
+          className={`pixel-corner-btn corner-tl ${drawerOpen ? "active" : ""}`}
+          onClick={() => setTab(drawerOpen ? "Map" : "Overview")}
+          title={drawerOpen ? "Return to full-screen map" : "Open research & station dashboard"}
+          aria-label={drawerOpen ? "Close research drawer" : "Open research drawer"}
+        >
+          <GaugePixelIcon />
+        </button>
+      )}
 
       <button
-        className="pixel-title-banner"
-        onClick={() => setTab("Overview")}
-        title="safEvac Assam Flood Research — click for Overview & API status"
+        className={`pixel-title-banner ${isAppMode ? "liquid-glass-pill" : ""}`}
+        onClick={() => (isAppMode ? setGuidelinesModalOpen(true) : setTab("Overview"))}
+        title={isAppMode ? "safEvac Live Flood & Weather Advisory" : "safEvac Flood Research — click for Overview & API status"}
       >
         <span className="banner-word">safEvac</span>
-        <SafevacShieldIcon />
+        {isAppMode ? <GlassShieldIcon size={20} /> : <SafevacShieldIcon />}
         <span className="banner-word banner-sub">
-          {deviceLocation ? "Live GPS" : activeZone ? activeZone.state : "India"}
+          {focusSource === "gps" && deviceLocation
+            ? "Live GPS"
+            : focusSource === "station" && selected
+            ? selected.station_name
+            : activeZone
+            ? activeZone.state
+            : "India"}
         </span>
         <span
           className={`banner-led ${alertActive ? "alert" : apiState === "ready" && databaseState === "connected" ? "ok" : "warn"}`}
@@ -445,68 +468,72 @@ export function AssamTwin() {
         />
       </button>
 
-      <button
-        className="pixel-corner-btn corner-tr"
-        onClick={cycleView}
-        title={`Switch map view (current: ${mapView})`}
-        aria-label="Cycle map viewpoint (Top, 3D Buildings, Assam, World)"
-      >
-        <ViewCubePixelIcon />
-      </button>
+      {!isAppMode && (
+        <button
+          className="pixel-corner-btn corner-tr"
+          onClick={cycleView}
+          title={`Switch map view (current: ${mapView})`}
+          aria-label="Cycle map viewpoint (Top, 3D Buildings, India, World)"
+        >
+          <ViewCubePixelIcon />
+        </button>
+      )}
 
-      {/* Protruding left-edge pixel tab buttons */}
-      <nav className="pixel-side-tabs" aria-label="Primary sections">
-        <button
-          className={`side-tab tab-map ${tab === "Map" ? "active" : ""}`}
-          onClick={() => setTab("Map")}
-          title="Full-screen Map"
-          aria-label="Map"
-        >
-          <TabGlyph kind="map" />
-          <span>MAP</span>
-        </button>
-        <button
-          className={`side-tab tab-stations ${tab === "Overview" || tab === "River Stations" ? "active" : ""}`}
-          onClick={() => setTab("River Stations")}
-          title="River Stations & Overview"
-          aria-label="River Stations"
-        >
-          <TabGlyph kind="stations" />
-          <span>GAUGES</span>
-        </button>
-        <button
-          className={`side-tab tab-hazard ${tab === "Predictions" || tab === "Historical Analysis" ? "active" : ""}`}
-          onClick={() => setTab("Historical Analysis")}
-          title="Predictions & Historical Backtest"
-          aria-label="Historical Analysis"
-        >
-          <TabGlyph kind="hazard" />
-          <span>TEST</span>
-        </button>
-        <button
-          className={`side-tab tab-models ${tab === "Model Performance" || tab === "Model Features" ? "active" : ""}`}
-          onClick={() => setTab("Model Performance")}
-          title="Model Performance & Features"
-          aria-label="Model Performance"
-        >
-          <TabGlyph kind="models" />
-          <span>MODEL</span>
-        </button>
-        <button
-          className={`side-tab tab-lab ${tab === "Scenario Lab" ? "active" : ""}`}
-          onClick={() => setTab("Scenario Lab")}
-          title="Scenario Lab"
-          aria-label="Scenario Lab"
-        >
-          <TabGlyph kind="lab" />
-          <span>LAB</span>
-        </button>
-      </nav>
+      {!isAppMode && (
+        <nav className="pixel-side-tabs" aria-label="Primary sections">
+          <button
+            className={`side-tab tab-map ${tab === "Map" ? "active" : ""}`}
+            onClick={() => setTab("Map")}
+            title="Full-screen Map"
+            aria-label="Map"
+          >
+            <TabGlyph kind="map" />
+            <span>MAP</span>
+          </button>
+          <button
+            className={`side-tab tab-stations ${tab === "Overview" || tab === "River Stations" ? "active" : ""}`}
+            onClick={() => setTab("River Stations")}
+            title="River Stations & Overview"
+            aria-label="River Stations"
+          >
+            <TabGlyph kind="stations" />
+            <span>GAUGES</span>
+          </button>
+          <button
+            className={`side-tab tab-hazard ${tab === "Predictions" || tab === "Historical Analysis" ? "active" : ""}`}
+            onClick={() => setTab("Historical Analysis")}
+            title="Predictions & Historical Backtest"
+            aria-label="Historical Analysis"
+          >
+            <TabGlyph kind="hazard" />
+            <span>TEST</span>
+          </button>
+          <button
+            className={`side-tab tab-models ${tab === "Model Performance" || tab === "Model Features" ? "active" : ""}`}
+            onClick={() => setTab("Model Performance")}
+            title="Model Performance & Features"
+            aria-label="Model Performance"
+          >
+            <TabGlyph kind="models" />
+            <span>MODEL</span>
+          </button>
+          <button
+            className={`side-tab tab-lab ${tab === "Scenario Lab" ? "active" : ""}`}
+            onClick={() => setTab("Scenario Lab")}
+            title="Scenario Lab"
+            aria-label="Scenario Lab"
+          >
+            <TabGlyph kind="lab" />
+            <span>LAB</span>
+          </button>
+        </nav>
+      )}
 
-      {/* Main framed viewport containing persistent full-screen MapLibre map + smooth drawer */}
       <div className="safevac-viewport">
         <div className="safevac-map-stage">
           <AssamMap
+            isAppMode={isAppMode}
+            focusSource={focusSource}
             stations={stations}
             selectedCode={selectedCode}
             observedState={observedState}
@@ -535,10 +562,11 @@ export function AssamTwin() {
           />
         </div>
 
-        <aside
-          className={`safevac-drawer ${drawerOpen ? "open" : ""}`}
-          aria-hidden={!drawerOpen}
-        >
+        {!isAppMode && (
+          <aside
+            className={`safevac-drawer ${drawerOpen ? "open" : ""}`}
+            aria-hidden={!drawerOpen}
+          >
           <div className="drawer-header">
             <div className="drawer-brand">
               <strong>
@@ -1176,6 +1204,7 @@ export function AssamTwin() {
             </div>
           </div>
         </aside>
+        )}
       </div>
 
       {guidelinesModalOpen && (
@@ -1309,22 +1338,25 @@ export function AssamTwin() {
         </div>
       )}
 
-      {/* Bottom-left pixel beacon & bottom-center scrolling status ticker */}
-      <button
-        className="pixel-beacon-badge"
-        onClick={() => setTab("Overview")}
-        title="safEvac Assam Research Status"
-        aria-label="safEvac Status Overview"
-      >
-        <BeaconPixelIcon />
-      </button>
+      {!isAppMode && (
+        <>
+          <button
+            className="pixel-beacon-badge"
+            onClick={() => setTab("Overview")}
+            title="safEvac Assam Research Status"
+            aria-label="safEvac Status Overview"
+          >
+            <BeaconPixelIcon />
+          </button>
 
-      <div className="pixel-ticker" role="status" aria-label="System ticker">
-        <div className="pixel-ticker-track">
-          <span>{tickerText}</span>
-          <span aria-hidden="true">{tickerText}</span>
-        </div>
-      </div>
+          <div className="pixel-ticker" role="status" aria-label="System ticker">
+            <div className="pixel-ticker-track">
+              <span>{tickerText}</span>
+              <span aria-hidden="true">{tickerText}</span>
+            </div>
+          </div>
+        </>
+      )}
     </main>
   );
 }
