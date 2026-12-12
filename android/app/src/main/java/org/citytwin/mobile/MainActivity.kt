@@ -1,12 +1,15 @@
 package org.citytwin.mobile
 
+import android.net.Uri
 import android.os.Bundle
 import android.graphics.Color as AndroidColor
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,9 +47,29 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun WebDashboard() {
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var canGoBack by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
+    var pendingFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     val webUrl = BuildConfig.WEB_FRONTEND_URL
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        pendingFileCallback?.onReceiveValue(if (uri != null) arrayOf(uri) else emptyArray())
+        pendingFileCallback = null
+    }
+
+    BackHandler(enabled = canGoBack) {
+        webView?.goBack()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            pendingFileCallback?.onReceiveValue(null)
+            pendingFileCallback = null
+            webView?.destroy()
+            webView = null
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Color(0xFF080E13))) {
         if (webUrl.isNotBlank()) {
@@ -65,13 +88,35 @@ private fun WebDashboard() {
                         settings.loadsImagesAutomatically = true
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
+                        settings.allowFileAccess = true
                         if (BuildConfig.DEBUG) {
                             settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                         }
-                        webChromeClient = WebChromeClient()
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onShowFileChooser(
+                                view: WebView?,
+                                filePathCallback: ValueCallback<Array<Uri>>?,
+                                fileChooserParams: FileChooserParams?
+                            ): Boolean {
+                                pendingFileCallback?.onReceiveValue(null)
+                                pendingFileCallback = filePathCallback
+                                return try {
+                                    filePicker.launch(arrayOf("text/*", "application/csv", "*/*"))
+                                    true
+                                } catch (_: Exception) {
+                                    pendingFileCallback = null
+                                    false
+                                }
+                            }
+                        }
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                                 loadError = null
+                                canGoBack = view?.canGoBack() == true
+                            }
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                canGoBack = view?.canGoBack() == true
                             }
 
                             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
@@ -101,8 +146,8 @@ private fun WebDashboard() {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(if (webUrl.isBlank()) "Web dashboard URL not configured" else "Dashboard unavailable", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        if (webUrl.isBlank()) "Set CITY_TWIN_WEB_APP_URL to the private HTTPS website origin before building the release app."
-                        else "Could not reach $webUrl. Start the website at port 5175 and run `adb reverse tcp:5175 tcp:5175` for the emulator.",
+                        if (webUrl.isBlank()) "Set CITY_TWIN_WEB_APP_URL to the HTTPS website origin before building the app."
+                        else "Could not reach $webUrl. Check internet connectivity, and for local API access on the emulator run `adb reverse tcp:8010 tcp:8010`.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     loadError?.let { Text(it, color = Color(0xFFE28C82), style = MaterialTheme.typography.bodySmall) }
