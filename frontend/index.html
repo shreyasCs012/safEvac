@@ -2,13 +2,84 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0a1016" />
-    <meta name="description" content="Research prototype for urban flood scenario analysis." />
-    <title>City Twin | Flood Operations</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b2239" />
+    <meta name="description" content="safEvac flood hazard research, retrospective gauge twin, and OSM shelter routing demo." />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <title>safEvac | Flood Research</title>
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      (function () {
+        if (!navigator.geolocation) return;
+        const geo = navigator.geolocation;
+        const origGet = geo.getCurrentPosition.bind(geo);
+        const origWatch = geo.watchPosition.bind(geo);
+        let cachedApprox = null;
+        function fetchApprox() {
+          if (cachedApprox) return Promise.resolve(cachedApprox);
+          return fetch("https://ipwho.is/")
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => {
+              const lat = Number(d && d.latitude);
+              const lon = Number(d && d.longitude);
+              if (d && d.success !== false && Number.isFinite(lat) && Number.isFinite(lon)) {
+                cachedApprox = {
+                  coords: { latitude: lat, longitude: lon, accuracy: 2500, altitude: null, altitudeAccuracy: null, heading: null, speed: null },
+                  timestamp: Date.now()
+                };
+                return cachedApprox;
+              }
+              return fetch("https://get.geojs.io/v1/ip/geo.json")
+                .then((r2) => (r2.ok ? r2.json() : null))
+                .then((d2) => {
+                  const lat2 = Number(d2 && d2.latitude);
+                  const lon2 = Number(d2 && d2.longitude);
+                  if (!Number.isFinite(lat2) || !Number.isFinite(lon2)) return null;
+                  cachedApprox = {
+                    coords: { latitude: lat2, longitude: lon2, accuracy: 5000, altitude: null, altitudeAccuracy: null, heading: null, speed: null },
+                    timestamp: Date.now()
+                  };
+                  return cachedApprox;
+                });
+            })
+            .catch(() => null);
+        }
+        geo.getCurrentPosition = function (ok, err, opts) {
+          origGet(ok, function (e) {
+            fetchApprox().then((pos) => {
+              if (pos) ok(pos);
+              else if (err) err(e);
+            });
+          }, opts);
+        };
+        geo.watchPosition = function (ok, err, opts) {
+          let fallbackSent = false;
+          return origWatch(ok, function (e) {
+            if (!fallbackSent) {
+              fallbackSent = true;
+              fetchApprox().then((pos) => {
+                if (pos) ok(pos);
+                else if (err) err(e);
+              });
+            } else if (err) {
+              err(e);
+            }
+          }, opts);
+        };
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("/sw.js").catch(() => {});
+        });
+      }
+    </script>
   </body>
 </html>

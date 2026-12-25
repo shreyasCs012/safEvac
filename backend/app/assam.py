@@ -12,7 +12,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query, Response
+
+from app.evacuation import EvacuationRouter
+from app.flood_hazard import FloodHazardRepository
+from app.weather import LiveWeatherService
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 REGISTRY_PATH = PROJECT_ROOT / "backend/ml/experiments/assam_river_stage/station_geography.csv"
@@ -34,6 +38,32 @@ def _number(raw: Any) -> float | None:
     except (ValueError, TypeError):
         return None
     return value if math.isfinite(value) else None
+
+
+@lru_cache(maxsize=8)
+def _latest_station_statuses(path_string: str, mtime_ns: int) -> dict[str, str]:
+    latest_by_code: dict[str, tuple[str, str]] = {}
+    for row in _csv_rows(path_string, mtime_ns):
+        code = row.get("stationCode", "").strip()
+        obs_date = row.get("date", "")
+        if not code or not obs_date:
+            continue
+        prev = latest_by_code.get(code)
+        if prev is not None and prev[0] > obs_date:
+            continue
+        lmax = _number(row.get("level_max"))
+        warn = _number(row.get("warning_level"))
+        dang = _number(row.get("danger_level"))
+        if lmax is None:
+            status = "unknown"
+        elif dang is not None and lmax >= dang:
+            status = "danger"
+        elif warn is not None and lmax >= warn:
+            status = "warning"
+        else:
+            status = "normal"
+        latest_by_code[code] = (obs_date, status)
+    return {code: pair[1] for code, pair in latest_by_code.items()}
 
 
 class AssamRepository:
@@ -58,12 +88,18 @@ class AssamRepository:
 
     def stations(self) -> list[dict[str, Any]]:
         rows = self._read(self.registry_path)
+        statuses = (
+            _latest_station_statuses(str(self.dataset_path.resolve()), self.dataset_path.stat().st_mtime_ns)
+            if self.dataset_path.is_file()
+            else {}
+        )
         result = []
         for row in rows:
+            code = row.get("station_code", "")
             status = row.get("coordinate_verification_status", "unverified")
             verified = status == "cross_checked_plausible"
             result.append({
-                "station_code": row.get("station_code", ""),
+                "station_code": code,
                 "station_name": row.get("station_name", ""),
                 "river_name": row.get("river_name") or None,
                 "latitude": _number(row.get("latitude")) if verified else None,
@@ -73,6 +109,7 @@ class AssamRepository:
                 "coordinate_precision": row.get("coordinate_precision") or None,
                 "notes": row.get("notes", ""),
                 "mappable": verified and _number(row.get("latitude")) is not None and _number(row.get("longitude")) is not None,
+                "latest_status": statuses.get(code, "unknown"),
             })
         return result
 
@@ -336,12 +373,33 @@ class AssamRepository:
         return output.getvalue()
 
 
-def create_assam_router(repository: AssamRepository) -> APIRouter:
+def create_assam_router(
+    repository: AssamRepository,
+    flood_hazard: FloodHazardRepository | None = None,
+    evacuation_router: EvacuationRouter | None = None,
+) -> APIRouter:
     router = APIRouter(prefix="/api/assam", tags=["assam"])
+    hazard_repo = flood_hazard or FloodHazardRepository()
+    evac_router = evacuation_router or EvacuationRouter(flood_hazard=hazard_repo)
 
     @router.get("/stations")
     def list_stations() -> dict[str, Any]:
-        stations = repository.stations()
+        stations = []
+        for s in repository.stations():
+            item = dict(s)
+            if item.get("mappable") and item.get("latitude") is not None and item.get("longitude") is not None:
+                lat, lon = float(item["latitude"]), float(item["longitude"])
+                hmax = hazard_repo.hazard_level_at(lat, lon) or 0
+                if hmax < 2:
+                    for dlat in (-0.008, 0.0, 0.008):
+                        for dlon in (-0.008, 0.0, 0.008):
+                            hv = hazard_repo.hazard_level_at(lat + dlat, lon + dlon) or 0
+                            if hv > hmax:
+                                hmax = hv
+                item["rp100_hazard_level"] = hmax
+            else:
+                item["rp100_hazard_level"] = None
+            stations.append(item)
         return {"stations": stations, "count": len(stations), "coordinate_reference": "source latitude/longitude; source datum/CRS is not independently documented"}
 
     @router.get("/stations/{station_code}")
@@ -438,5 +496,85 @@ def create_assam_router(repository: AssamRepository) -> APIRouter:
         payload = json.loads(path.read_text(encoding="utf-8-sig"))
         payload["properties"] = {"source": "supplied archive: assam_rc_2024-11.geojson", "crs": "CRS84", "meaning": "administrative revenue-circle context; not a river network or flood extent"}
         return payload
+
+    @router.get("/flood-hazard")
+    def get_flood_hazard() -> dict[str, Any]:
+        return hazard_repo.metadata()
+
+    @router.get("/flood-hazard/tiles/{z}/{x}/{y}.png")
+    def get_flood_hazard_tile(z: int, x: int, y: int) -> Response:
+        meta = hazard_repo.metadata()
+        if not meta.get("available"):
+            raise HTTPException(status_code=503, detail=meta.get("message", "Flood hazard layer is unavailable."))
+        png = hazard_repo.render_tile(z, x, y)
+        return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
+
+    @router.get("/evacuation/shelters")
+    def get_evacuation_shelters(
+        lat: float = Query(default=26.1903, ge=-85.0, le=85.0),
+        lon: float = Query(default=91.745, ge=-180.0, le=180.0),
+        limit: int = Query(default=80, ge=1, le=200),
+    ) -> dict[str, Any]:
+        shelters = evac_router.shelters_near(lat, lon, limit=limit)
+        return {
+            "shelters": shelters,
+            "count": len(shelters),
+            "label": "demo, not official evacuation guidance",
+            "attribution": "OpenStreetMap POIs via OpenFreeMap (ODbL)",
+        }
+
+    @router.get("/evacuation/route")
+    def get_evacuation_route(
+        lat: float = Query(..., ge=-85.0, le=85.0),
+        lon: float = Query(..., ge=-180.0, le=180.0),
+        max_routes: int = Query(default=3, ge=1, le=5),
+    ) -> dict[str, Any]:
+        return evac_router.route_to_shelter(lat, lon, max_routes=max_routes)
+
+    weather_service = LiveWeatherService(hazard_repo=hazard_repo)
+
+    @router.get("/weather")
+    def get_live_weather_advisory(
+        lat: float = Query(..., ge=-85.0, le=85.0),
+        lon: float = Query(..., ge=-180.0, le=180.0),
+        simulate_storm: bool = Query(default=False),
+    ) -> dict[str, Any]:
+        return weather_service.get_weather_advisory(lat, lon, simulate_storm=simulate_storm)
+
+    @router.get("/danger-zones")
+    def get_india_danger_zones() -> dict[str, Any]:
+        zones = [
+            {"id": "assam-guwahati", "name": "Guwahati (Brahmaputra)", "state": "Assam", "basin": "Brahmaputra", "lat": 26.1903, "lon": 91.7450, "has_local_gauge_archive": True, "station_code": "001-MBDGHY"},
+            {"id": "assam-dibrugarh", "name": "Dibrugarh (Upper Brahmaputra)", "state": "Assam", "basin": "Brahmaputra", "lat": 27.4886, "lon": 94.9097, "has_local_gauge_archive": True, "station_code": "010-UBDDIB"},
+            {"id": "assam-dhubri", "name": "Dhubri (Lower Brahmaputra)", "state": "Assam", "basin": "Brahmaputra", "lat": 26.0100, "lon": 89.9900, "has_local_gauge_archive": True, "station_code": "005-LBDJPG"},
+            {"id": "bihar-patna", "name": "Patna (Ganga–Gandak)", "state": "Bihar", "basin": "Ganga", "lat": 25.6200, "lon": 85.1400, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "bihar-supaul", "name": "Supaul (Kosi Embankment)", "state": "Bihar", "basin": "Kosi", "lat": 26.1260, "lon": 86.6050, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "kerala-chalakudy", "name": "Chalakudy (Chalakudy River)", "state": "Kerala", "basin": "Chalakudy", "lat": 10.3070, "lon": 76.3340, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "kerala-aluva", "name": "Aluva / Kochi (Periyar)", "state": "Kerala", "basin": "Periyar", "lat": 10.1076, "lon": 76.3516, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "delhi-yamuna", "name": "Delhi (Yamuna Floodplain)", "state": "Delhi", "basin": "Yamuna", "lat": 28.6626, "lon": 77.2489, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "maharashtra-mumbai", "name": "Mumbai (Mithi / Konkan)", "state": "Maharashtra", "basin": "Mithi", "lat": 19.0760, "lon": 72.8777, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "wb-kolkata", "name": "Kolkata (Hooghly Delta)", "state": "West Bengal", "basin": "Hooghly", "lat": 22.5726, "lon": 88.3639, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "odisha-cuttack", "name": "Cuttack (Mahanadi Delta)", "state": "Odisha", "basin": "Mahanadi", "lat": 20.4625, "lon": 85.8830, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "tn-chennai", "name": "Chennai (Adyar–Cooum)", "state": "Tamil Nadu", "basin": "Adyar", "lat": 13.0827, "lon": 80.2707, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "uk-haridwar", "name": "Haridwar (Upper Ganga)", "state": "Uttarakhand", "basin": "Ganga", "lat": 29.9457, "lon": 78.1642, "has_local_gauge_archive": False, "station_code": None},
+            {"id": "gujarat-surat", "name": "Surat (Tapi Basin)", "state": "Gujarat", "basin": "Tapi", "lat": 21.1702, "lon": 72.8311, "has_local_gauge_archive": False, "station_code": None},
+        ]
+        for z in zones:
+            lat, lon = float(z["lat"]), float(z["lon"])
+            center_h = hazard_repo.hazard_level_at(lat, lon)
+            hmax = center_h or 0
+            if hmax < 2:
+                for dlat in (-0.015, -0.008, 0.0, 0.008, 0.015):
+                    for dlon in (-0.015, -0.008, 0.0, 0.008, 0.015):
+                        hv = hazard_repo.hazard_level_at(lat + dlat, lon + dlon) or 0
+                        if hv > hmax:
+                            hmax = hv
+            z["center_hazard_level"] = center_h
+            z["rp100_hazard_level"] = hmax if hmax > 0 else center_h
+        return {
+            "zones": zones,
+            "count": len(zones),
+            "note": "JRC CEMS-GloFAS RP100 flood hazard and OpenStreetMap shelter routing cover all zones; historical river-gauge CSV records exist only for Assam stations.",
+        }
 
     return router

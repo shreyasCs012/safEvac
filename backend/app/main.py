@@ -59,11 +59,26 @@ def create_app(
     app.include_router(create_simulation_router())
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[resolved_settings.frontend_origin],
+        allow_origins=[
+            resolved_settings.frontend_origin,
+            "http://127.0.0.1:5175",
+            "http://localhost:5175",
+            "http://127.0.0.1:8501",
+            "http://localhost:8501",
+            "null",
+        ],
+        allow_origin_regex=r"^https://[a-zA-Z0-9-]+\.vercel\.app$",
         allow_credentials=True,
-        allow_methods=["GET", "POST", "DELETE"],
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "Authorization"],
     )
+
+    @app.middleware("http")
+    async def private_network_access(request: Request, call_next: Any) -> Any:
+        response = await call_next(request)
+        if request.headers.get("access-control-request-private-network") == "true":
+            response.headers["Access-Control-Allow-Private-Network"] = "true"
+        return response
 
     @app.get("/api/health", tags=["health"])
     def health(request: Request) -> dict[str, str]:

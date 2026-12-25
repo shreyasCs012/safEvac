@@ -29,13 +29,29 @@ data/processed/
 data/historical/raw/
 data.zip
 backend/.qgis-temp/
+work/
+
+# Android & mobile build artifacts
+*.apk
+*.aab
+**/.gradle/
+**/.kotlin/
+**/build/
+**/local.properties
+**/captures/
 
 # IDE, OS, and local logs
 .vscode/
 .idea/
+**/.idea/
 .DS_Store
 Thumbs.db
+desktop.ini
 *.log
 
-# Agent scratch workspaces
-.superpowers/sdd/
+# Local tool & agent folders
+.superpowers/
+.claude/
+.cursor/
+.codex/
+.agent/
